@@ -113,6 +113,8 @@ import type {
   FlowableEngineInfo,
   FlowableEventSubscription,
   FlowableHistoricDecisionExecution,
+  FlowableHistoricProcessInstance,
+  FlowableHistoricTask,
   FlowableJob,
   FlowablePage,
   FlowableProcessDefinition,
@@ -364,7 +366,7 @@ export async function request<T = unknown>(
   path: string,
   opts: RequestOpts = {},
 ): Promise<T> {
-  const { params, body, base, raw, asResponse } = opts;
+  const { params, body, base, raw, asResponse, signal } = opts;
   const root = (base || cfg.baseUrl).replace(/\/$/, "");
   const url = root + path + qs(params);
   const t0 = performance.now();
@@ -393,6 +395,7 @@ export async function request<T = unknown>(
       headers["Content-Type"] = "application/json";
     }
     const init: RequestInit = { method, headers };
+    if (signal) init.signal = signal;
     entry.headers = redactAuthHeader(headers, Object.keys(keyHeaders));
     if (body) {
       init.body = JSON.stringify(body);
@@ -538,6 +541,28 @@ const getProcessDefinitionResource = (id: string): Promise<string> =>
 // ── Runtime ───────────────────────────────────────────────────────────────
 const listProcessInstances = (params?: QueryParams) =>
   request<FlowablePage<FlowableProcessInstance>>("GET", "/runtime/process-instances", { params });
+// ── Advanced server-side filtering (POST /query/*) ───────────────────────
+// The engine executes every filter, the pagination (start/size) and the
+// sorting (sort/order) — all carried in the JSON body (PaginateRequest).
+// Bodies are produced by the typed builders in lib/filters/query-builders.ts.
+const queryProcessInstances = (body: object, signal?: AbortSignal) =>
+  request<FlowablePage<FlowableProcessInstance>>("POST", "/query/process-instances", {
+    body,
+    signal,
+  });
+const queryHistoricProcessInstances = (body: object, signal?: AbortSignal) =>
+  request<FlowablePage<FlowableHistoricProcessInstance>>(
+    "POST",
+    "/query/historic-process-instances",
+    { body, signal },
+  );
+const queryTasks = (body: object, signal?: AbortSignal) =>
+  request<FlowablePage<FlowableTask>>("POST", "/query/tasks", { body, signal });
+const queryHistoricTasks = (body: object, signal?: AbortSignal) =>
+  request<FlowablePage<FlowableHistoricTask>>("POST", "/query/historic-task-instances", {
+    body,
+    signal,
+  });
 const getProcessInstance = (id: string) =>
   request<FlowableProcessInstance>("GET", `/runtime/process-instances/${id}`);
 const startProcessInstance = (body: Record<string, unknown>) =>
@@ -1076,6 +1101,10 @@ export const api = {
   },
   log: (): ApiLogEntry[] => [...API_LOG],
   // Auth (Story 28.1 — pluggable AuthStrategy seam)
+  queryProcessInstances,
+  queryHistoricProcessInstances,
+  queryTasks,
+  queryHistoricTasks,
   setAuthStrategy,
   getAuthStrategy,
   setApiKeyProvider,

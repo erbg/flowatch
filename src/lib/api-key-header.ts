@@ -20,7 +20,7 @@ const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /**
  * Normalise a configured header name. Empty / invalid / `Authorization` (owned
  * by the AuthStrategy) fall back to {@link DEFAULT_API_KEY_HEADER} so a typo
- * can't make every `fetch()` throw or clobber the auth header.
+ * can't make every request throw or clobber the auth header.
  */
 export function resolveApiKeyHeaderName(raw: string | undefined): string {
   const name = raw?.trim() ?? "";
