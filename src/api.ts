@@ -128,6 +128,7 @@ import type {
   RequestOpts,
 } from "./api-types";
 import { FlowableError } from "./api-types";
+import { apiKeyHeaders } from "./lib/api-key-header";
 import { type AuthStrategy, BasicAuthStrategy } from "./lib/auth-strategy";
 import { randomId } from "./lib/random-id";
 
@@ -188,8 +189,15 @@ const logCall = (entry: ApiLogEntry): void => {
 };
 
 // Clone-and-redact: keeps the headers object handed to fetch() untouched.
-function redactAuthHeader(headers: Record<string, string>): Record<string, string> {
+// `secretHeaders` (e.g. the API-key header) are redacted wholesale to `***`.
+function redactAuthHeader(
+  headers: Record<string, string>,
+  secretHeaders: string[] = [],
+): Record<string, string> {
   const out = { ...headers };
+  for (const name of secretHeaders) {
+    if (name in out) out[name] = "***";
+  }
   if (out.Authorization) {
     const space = out.Authorization.indexOf(" ");
     out.Authorization = space > 0 ? `${out.Authorization.slice(0, space)} ***` : "***";
@@ -280,6 +288,16 @@ export function getAuthStrategy(): AuthStrategy {
   return authStrategy;
 }
 
+// ── Optional API-key header (independent of the auth strategy) ────────────
+// Returns the active connection's API key ("" → no header). Installed by
+// install-auth-strategy.ts as a LIVE getter (edits apply without re-install);
+// lives outside AuthStrategy on purpose — the key is sent IN ADDITION to the
+// Basic / Bearer / OIDC Authorization header. See lib/api-key-header.ts.
+let apiKeyProvider: () => string = () => "";
+export function setApiKeyProvider(p: () => string): void {
+  apiKeyProvider = p;
+}
+
 // Shared multipart POST envelope used by `uploadDeployment` (Story 9.2) and
 // `addTaskAttachment` file path (Story 21.2). Bypasses `request()` because the
 // body is FormData (non-JSON) but logs via API_LOG identically. `buildFd` is a
@@ -310,7 +328,9 @@ const multipartFetch = async (
     const headers: Record<string, string> = {};
     const authHeader = await authStrategy.authorizationHeader();
     if (authHeader !== null) headers.Authorization = authHeader;
-    entry.headers = redactAuthHeader(headers);
+    const keyHeaders = apiKeyHeaders(apiKeyProvider());
+    Object.assign(headers, keyHeaders);
+    entry.headers = redactAuthHeader(headers, Object.keys(keyHeaders));
     const res = await fetch(url, { method: "POST", headers, body: fd });
     entry.status = res.status;
     entry.ms = Math.round(performance.now() - t0);
@@ -367,11 +387,13 @@ export async function request<T = unknown>(
     };
     const authHeader = await authStrategy.authorizationHeader();
     if (authHeader !== null) headers.Authorization = authHeader;
+    const keyHeaders = apiKeyHeaders(apiKeyProvider());
+    Object.assign(headers, keyHeaders);
     if (body) {
       headers["Content-Type"] = "application/json";
     }
     const init: RequestInit = { method, headers };
-    entry.headers = redactAuthHeader(headers);
+    entry.headers = redactAuthHeader(headers, Object.keys(keyHeaders));
     if (body) {
       init.body = JSON.stringify(body);
       entry.body = captureBody(body);
@@ -1003,19 +1025,23 @@ const pingForConn = async (conn: {
   servicePath?: string | undefined;
   username?: string | undefined;
   password?: string | undefined;
+  apiKey?: string | undefined;
 }): Promise<FlowableEngineInfo> => {
   const sp = conn.servicePath;
   const rawBase = conn.baseUrl.replace(/\/+$/, "");
   const effectiveBase = sp && !rawBase.endsWith(sp) ? rawBase + sp : rawBase;
   const prev = authStrategy;
+  const prevKey = apiKeyProvider;
   authStrategy = new BasicAuthStrategy(() => ({
     username: conn.username ?? "",
     password: conn.password ?? "",
   }));
+  apiKeyProvider = () => conn.apiKey ?? "";
   try {
     return await request<FlowableEngineInfo>("GET", "/management/engine", { base: effectiveBase });
   } finally {
     authStrategy = prev;
+    apiKeyProvider = prevKey;
   }
 };
 
@@ -1052,6 +1078,7 @@ export const api = {
   // Auth (Story 28.1 — pluggable AuthStrategy seam)
   setAuthStrategy,
   getAuthStrategy,
+  setApiKeyProvider,
   // BPMN repository
   listDeployments,
   getDeployment,
