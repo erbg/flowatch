@@ -43,6 +43,7 @@ export type {
   FlowableDmnRuleExecution,
   FlowableEngineInfo,
   FlowableEventSubscription,
+  FlowableExecution,
   FlowableFormProperty,
   FlowableGroup,
   FlowableHistoricActivity,
@@ -112,6 +113,7 @@ import type {
   FlowableDmnExecutionAudit,
   FlowableEngineInfo,
   FlowableEventSubscription,
+  FlowableExecution,
   FlowableHistoricDecisionExecution,
   FlowableHistoricProcessInstance,
   FlowableHistoricTask,
@@ -567,6 +569,9 @@ const getProcessInstance = (id: string) =>
   request<FlowableProcessInstance>("GET", `/runtime/process-instances/${id}`);
 const startProcessInstance = (body: Record<string, unknown>) =>
   request<FlowableProcessInstance>("POST", "/runtime/process-instances", { body });
+// Executions of one process instance: where its tokens currently sit.
+const listExecutions = (params?: QueryParams) =>
+  request<FlowablePage<FlowableExecution>>("GET", "/runtime/executions", { params });
 // Migration document for POST /runtime/process-instances/{id}/migrate.
 // Activities whose id exists in the target definition are mapped
 // automatically by the engine; `activityMappings` is only needed for ids
@@ -1141,6 +1146,7 @@ export const api = {
   startProcessInstance,
   deleteProcessInstance,
   migrateProcessInstance,
+  listExecutions,
   getProcessInstanceVariables,
   updateInstanceVariables,
   deleteInstanceVariable,

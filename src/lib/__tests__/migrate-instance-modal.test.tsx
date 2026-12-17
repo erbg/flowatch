@@ -12,14 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   api,
   FlowableError,
-  type FlowableHistoricActivity,
+  type FlowableExecution,
   type FlowablePage,
   type FlowableProcessDefinition,
   type FlowableProcessInstance,
 } from "../../api";
 import {
-  activeActivityIds,
   buildMigrationDocument,
+  currentActivityIds,
   defaultMapping,
   MigrateInstanceModal,
   parseFlowNodes,
@@ -55,15 +55,32 @@ describe("migrate-instance helpers", () => {
     expect(parseFlowNodes("<not-xml")).toEqual([]);
   });
 
-  it("activeActivityIds de-duplicates (parallel / multi-instance)", () => {
-    const a = (activityId: string) =>
-      ({
-        id: activityId + Math.random(),
-        activityId,
-        activityType: "userTask",
-        startTime: "",
-      }) as FlowableHistoricActivity;
-    expect(activeActivityIds([a("x"), a("y"), a("x")])).toEqual(["x", "y"]);
+  it("currentActivityIds keeps leaf executions only, de-duplicated", () => {
+    const ex = (id: string, activityId: string | null, parentId: string | null = "pi") =>
+      ({ id, activityId, parentId }) as FlowableExecution;
+    const executions = [
+      ex("pi", null, null), // process-instance root
+      ex("e-sub", "sub", "pi"), // sub-process scope with an active child
+      ex("e-inner", "inner", "e-sub"),
+      ex("e-mi1", "approveTask"), // multi-instance children: same activity
+      ex("e-mi2", "approveTask"),
+      ex("e-idle", null), // concurrent root without activity
+    ];
+    expect(currentActivityIds(executions, null)).toEqual(["inner", "approveTask"]);
+  });
+
+  it("currentActivityIds drops waiting boundary events when the source model is known", () => {
+    const nodes = [
+      { id: "approveTask", type: "userTask" },
+      { id: "timeout", type: "boundaryEvent" },
+    ];
+    const executions = [
+      { id: "e1", activityId: "approveTask", parentId: "pi" },
+      { id: "e2", activityId: "timeout", parentId: "pi" },
+    ] as FlowableExecution[];
+    expect(currentActivityIds(executions, nodes)).toEqual(["approveTask"]);
+    // Unknown model: keep everything, the engine decides.
+    expect(currentActivityIds(executions, null)).toEqual(["approveTask", "timeout"]);
   });
 
   it("defaultMapping keeps the same id when the target has it, else empty", () => {
@@ -121,7 +138,7 @@ const page = <T,>(data: T[]): FlowablePage<T> => ({
 type Mutable = Record<string, unknown>;
 const KEYS = [
   "listProcessDefinitions",
-  "listHistoricActivities",
+  "listExecutions",
   "getProcessDefinitionResource",
   "migrateProcessInstance",
 ] as const;
@@ -138,8 +155,11 @@ describe("<MigrateInstanceModal>", () => {
       (api as unknown as Mutable)[k] = spies[k];
     }
     spies.listProcessDefinitions.mockResolvedValue(page([def(3), def(2), def(1)]));
-    spies.listHistoricActivities.mockResolvedValue(
-      page([{ id: "h1", activityId: "approveTask", activityType: "userTask", startTime: "" }]),
+    spies.listExecutions.mockResolvedValue(
+      page([
+        { id: "pi-1", activityId: null, parentId: null },
+        { id: "e1", activityId: "approveTask", parentId: "pi-1" },
+      ]),
     );
     spies.getProcessDefinitionResource.mockResolvedValue(xml("approveTask"));
     spies.migrateProcessInstance.mockResolvedValue(undefined);
@@ -169,6 +189,13 @@ describe("<MigrateInstanceModal>", () => {
       order: "desc",
       size: 100,
     });
+    // Current activities come from the runtime executions, shown with the
+    // name from the current definition's model.
+    expect(spies.listExecutions).toHaveBeenCalledWith({ processInstanceId: "pi-1", size: 500 });
+    expect(spies.getProcessDefinitionResource).toHaveBeenCalledWith("loanApproval:1:x");
+    const row = await screen.findByTestId("migrate-mapping-row-approveTask");
+    expect(row).toHaveTextContent("Approve");
+    expect(screen.getAllByTestId(/^migrate-mapping-row-/)).toHaveLength(1);
     const submit = screen.getByTestId("migrate-instance-submit");
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);

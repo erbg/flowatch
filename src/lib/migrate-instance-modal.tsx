@@ -9,6 +9,13 @@
  * every active activity whose id also exists in the target definition on
  * its own; an explicit mapping is only needed for ids that changed.
  *
+ * Current activities come from the runtime executions (GET
+ * /runtime/executions?processInstanceId=…), the same state the migration
+ * works on. Historic "unfinished" activity rows are not used: they can stay
+ * open after earlier migrations or for scopes and would list stale entries.
+ * Scope executions with active children (sub-process containers) and
+ * waiting boundary events are left out; the engine carries them along.
+ *
  * Flowable REST has no per-instance validate endpoint, and the engine
  * silently accepts mappings for ids that are not active. So the modal
  * validates client-side: it loads the target's BPMN XML, lists its flow
@@ -23,13 +30,12 @@
 import React from "react";
 import {
   api,
-  type FlowableHistoricActivity,
+  type FlowableExecution,
   type FlowableProcessDefinition,
   type FlowableProcessInstance,
   type ProcessInstanceMigrationDocument,
 } from "../api";
 import { Icon, toast } from "../components";
-import { fetchActiveActivitiesOrNull } from "../components/InstanceActiveActivitiesPanel";
 import { ErrorBox } from "./error-box";
 import { useApi } from "./useApi";
 
@@ -57,10 +63,28 @@ export const parseFlowNodes = (xml: string): FlowNode[] => {
   return out;
 };
 
-/** Distinct active activity ids, in first-seen order. */
-export const activeActivityIds = (activities: FlowableHistoricActivity[]): string[] => [
-  ...new Set(activities.map((a) => a.activityId)),
-];
+/**
+ * Distinct ids of the activities the instance currently sits in, in
+ * first-seen order. Leaves only: an execution whose children also carry an
+ * activity is a scope (sub-process container) and is skipped. Boundary
+ * events are skipped when the source model is known (they move with the
+ * activity they are attached to).
+ */
+export const currentActivityIds = (
+  executions: FlowableExecution[],
+  sourceNodes: FlowNode[] | null,
+): string[] => {
+  const withActivity = executions.filter((e) => !!e.activityId);
+  const scopeIds = new Set(withActivity.map((e) => e.parentId).filter(Boolean));
+  const boundary = new Set(
+    (sourceNodes ?? []).filter((n) => n.type === "boundaryEvent").map((n) => n.id),
+  );
+  const ids = withActivity
+    .filter((e) => !scopeIds.has(e.id))
+    .map((e) => e.activityId as string)
+    .filter((id) => !boundary.has(id));
+  return [...new Set(ids)];
+};
 
 /** Default target per active id: the same id if the target has it, else "". */
 export const defaultMapping = (
@@ -118,6 +142,18 @@ const fetchVersions = async (
   return page.data ?? [];
 };
 
+const EXECUTIONS_PAGE_SIZE = 500;
+
+const fetchCurrentActivities = async (
+  instance: FlowableProcessInstance,
+): Promise<{ ids: string[]; sourceNodes: FlowNode[] | null }> => {
+  const [page, sourceNodes] = await Promise.all([
+    api.listExecutions({ processInstanceId: instance.id, size: EXECUTIONS_PAGE_SIZE }),
+    fetchTargetNodes(instance.processDefinitionId),
+  ]);
+  return { ids: currentActivityIds(page.data ?? [], sourceNodes), sourceNodes };
+};
+
 const fetchTargetNodes = async (definitionId: string): Promise<FlowNode[] | null> => {
   if (!definitionId) return null;
   try {
@@ -167,8 +203,8 @@ function MigrateInstanceDialog({
     () => fetchVersions(instance),
     [instance.id],
   );
-  const active = useApi<FlowableHistoricActivity[] | null>(
-    () => fetchActiveActivitiesOrNull(instance.id),
+  const active = useApi<{ ids: string[]; sourceNodes: FlowNode[] | null }>(
+    () => fetchCurrentActivities(instance),
     [instance.id],
   );
   const [targetId, setTargetId] = React.useState("");
@@ -187,7 +223,8 @@ function MigrateInstanceDialog({
   }, [candidates, targetId]);
 
   const target = useApi<FlowNode[] | null>(() => fetchTargetNodes(targetId), [targetId]);
-  const activeIds = React.useMemo(() => activeActivityIds(active.data ?? []), [active.data]);
+  const activeIds = React.useMemo(() => active.data?.ids ?? [], [active.data]);
+  const sourceName = (id: string) => active.data?.sourceNodes?.find((n) => n.id === id)?.name;
 
   // Reset the mapping to its defaults whenever the target's nodes change.
   React.useEffect(() => {
@@ -328,7 +365,7 @@ function MigrateInstanceDialog({
                 ))}
               </select>
 
-              <div style={{ fontSize: 12, marginBottom: 4 }}>Active activities</div>
+              <div style={{ fontSize: 12, marginBottom: 4 }}>Current activities</div>
               {active.error && <ErrorBox error={active.error} onRetry={active.reload} />}
               {loading && !active.error && (
                 <p className="mute" style={{ fontSize: 12 }}>
@@ -337,7 +374,8 @@ function MigrateInstanceDialog({
               )}
               {!loading && !active.error && activeIds.length === 0 && (
                 <p className="mute" style={{ fontSize: 12 }}>
-                  No active activities: the instance is moved without activity mappings.
+                  The instance is not waiting in any activity: it is moved without activity
+                  mappings.
                 </p>
               )}
               {!loading && !active.error && activeIds.length > 0 && (
@@ -353,7 +391,12 @@ function MigrateInstanceDialog({
                       const unmapped = missing.includes(from);
                       return (
                         <tr key={from} data-testid={`migrate-mapping-row-${from}`}>
-                          <td className="mono">{from}</td>
+                          <td>
+                            {sourceName(from) && <div>{sourceName(from)}</div>}
+                            <div className="mono mute" style={{ fontSize: 11 }}>
+                              {from}
+                            </div>
+                          </td>
                           <td>
                             {targetNodes ? (
                               <select

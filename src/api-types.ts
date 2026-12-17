@@ -438,6 +438,18 @@ export interface FlowableHistoricProcessInstance extends FlowableProcessInstance
   durationInMillis?: number;
 }
 
+// GET /runtime/executions row. `activityId` is the activity the execution
+// currently sits in (null for the process-instance root and idle scopes).
+export interface FlowableExecution {
+  id: string;
+  parentId?: string | null;
+  superExecutionId?: string | null;
+  processInstanceId?: string;
+  activityId?: string | null;
+  suspended?: boolean;
+  tenantId?: string;
+}
+
 export interface FlowableHistoricActivity {
   id: string;
   activityId: string;
