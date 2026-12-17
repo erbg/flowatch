@@ -185,6 +185,20 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
     }
   });
 
+  test("Runtime tab links the active user task to its task detail", async ({ page }) => {
+    const fresh = await startInstance(`${BUSINESS_KEY}-runtime-task-link`);
+    try {
+      await page.goto(`/instances/${fresh.id}`);
+      const panel = page.getByTestId("instance-active-activities-panel");
+      const link = panel.locator('a[href^="/tasks/"]').first();
+      await expect(link).toBeVisible({ timeout: 15_000 });
+      await link.click();
+      await expect(page).toHaveURL(/\/tasks\/[^/?]+$/);
+    } finally {
+      await cancelInstance(fresh.id);
+    }
+  });
+
   test("Jobs tab renders the per-instance jobs panel", async ({ page }) => {
     const fresh = await startInstance(`${BUSINESS_KEY}-jobs-tab`);
     try {

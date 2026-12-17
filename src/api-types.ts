@@ -444,6 +444,8 @@ export interface FlowableHistoricActivity {
   activityName?: string;
   activityType: string;
   processInstanceId?: string;
+  /** Set on userTask activities: the id of the task the activity created. */
+  taskId?: string;
   startTime: string;
   endTime?: string;
   durationInMillis?: number;
