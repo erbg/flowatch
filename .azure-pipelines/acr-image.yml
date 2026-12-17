@@ -75,7 +75,7 @@ stages:
           - task: Docker@2
             displayName: Build and push an image to container registry
             inputs:
-              containerRegistry: '${{ variables.dockerRegistryServiceConnection }}'
+              containerRegistry: '${{ variables.acrServiceConnection }}'
               repository: '${{ variables.imageRepository }}'
               command: 'build'
               Dockerfile: './Dockerfile'
@@ -85,7 +85,7 @@ stages:
             inputs:
               command: Push
               repository: ${{ variables.imageRepository }}
-              containerRegistry: ${{ variables.dockerRegistryServiceConnection }}
+              containerRegistry: ${{ variables.acrServiceConnection }}
               tags: |
                 ${{ variables.tag }}
         
