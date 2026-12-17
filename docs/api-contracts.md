@@ -10,7 +10,7 @@ This document catalogs every Flowable REST endpoint that Flowatch consumes, grou
   - `appBase()` → `connectionRoot() + (cfg.appPath || "/app-api")`
   - `cmmnBase()` → `connectionRoot() + (cfg.cmmnPath || "/cmmn-api")` (forward-reserved, no consumer yet)
   - service base → `connectionRoot() + (cfg.servicePath || "/service")` (the main `baseUrl`)
-- **Auth** — pluggable `AuthStrategy`: `BasicAuthStrategy` (default), `BearerAuthStrategy` (paste-a-token), `OidcAuthStrategy` (PKCE OIDC). Installed at module load by `installStrategyForActiveConnection()`. The funnel awaits `authStrategy.authorizationHeader()` — never hard-codes Basic.
+- **Auth** — pluggable `AuthStrategy`: `BasicAuthStrategy` (default), `BearerAuthStrategy` (paste-a-token), `OidcAuthStrategy` (PKCE OIDC). Installed at module load by `installStrategyForActiveConnection()`. The funnel awaits `authStrategy.authorizationHeader()` — never hard-codes Basic. Independently of the strategy, an optional per-connection API key is sent in a custom header (`VITE_APIKEY_HEADER`, default `X-APIKey`). See [docs/claude/api-layer.md](claude/api-layer.md#optional-api-key-header-orthogonal-to-authstrategy).
 - **Content negotiation** — `Accept: application/json` by default; `Accept: */*` when the wrapper opts into `{ raw: true }` (used for XML downloads and exception stacktraces); `{ asResponse: true }` returns the raw `Response` for binary callers.
 - **Multipart** — deployment uploads bypass the JSON funnel and POST `FormData`.
 
@@ -39,6 +39,7 @@ Every call — success or failure — pushes an entry into `API_LOG` and fires a
 | `listProcessInstances(params)`             | GET    | `/runtime/process-instances`                          |                                             |
 | `startProcessInstance(body)`               | POST   | `/runtime/process-instances`                          | Body shape: `{ processDefinitionKey \| processDefinitionId, businessKey?, tenantId?, variables? }` |
 | `deleteProcessInstance(id, reason)`        | DELETE | `/runtime/process-instances/{id}?deleteReason=…`      |                                             |
+| `migrateProcessInstance(id, doc)`         | POST   | `/runtime/process-instances/{id}/migrate`             | Body `{toProcessDefinitionId, activityMappings?:[{fromActivityId,toActivityId}]}`. `200` with empty body. Same activity ids map automatically. No per-instance validate endpoint, and unknown mapping ids are accepted silently: the modal checks against the target BPMN XML. |
 | `getProcessInstanceVariables(id)`          | GET    | `/runtime/process-instances/{id}/variables`           |                                             |
 | `setProcessInstanceVariables(id, vars)`    | PUT    | `/runtime/process-instances/{id}/variables`           | Body: array of `{name, value, type, scope?}`. Returns `201 Created` for both insert and upsert (RC-15). Response echoes `scope:"local"` regardless of input — ignore the echo. (FR-19) |
 | `deleteProcessInstanceVariable(id, name)`  | DELETE | `/runtime/process-instances/{id}/variables/{name}`    | `encodeURIComponent(name)` non-negotiable. `204 No Content`; `404` if missing. NOT idempotent (RC-15). (FR-19) |
@@ -66,6 +67,7 @@ Every call — success or failure — pushes an entry into `API_LOG` and fires a
 | `listJobs(params)`               | GET    | `/management/jobs`                                    | `withException=true` is a common filter                        |
 | `listTimerJobs(params)`          | GET    | `/management/timer-jobs`                              |                                                                |
 | `listDeadLetterJobs(params)`     | GET    | `/management/deadletter-jobs`                         |                                                                |
+| `listSuspendedJobs(params)`      | GET    | `/management/suspended-jobs`                          | Jobs parked while their instance is suspended. Read-only in the UI (instance Jobs tab). |
 | `executeJob(id)`                 | POST   | `/management/jobs/{id}`                               | Body `{ action: "execute" }`. Executable-jobs namespace only (RC-11). |
 | `executeTimerJob(id)`            | POST   | `/management/timer-jobs/{id}`                         | Body `{ action: "move" }` — moves timer to executable queue for immediate pickup. Operator label: "Execute now". Wire verb: `move` (RC-11). |
 | `rescheduleTimerJob(id, dueDate)`| POST   | `/management/timer-jobs/{id}`                         | Body `{ action: "reschedule", dueDate: <iso-utc> }`. See `datetime-local` round-trip in CLAUDE.md. |

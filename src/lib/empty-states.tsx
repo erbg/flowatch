@@ -72,9 +72,12 @@ export type ScreenKey =
   | "historicVariables"
   | "instanceDiagram"
   | "instanceDiagramNoXml"
+  | "filteredResults"
   | "instances"
   | "instanceVariables"
   | "jobs"
+  | "instanceJobs"
+  | "instanceTasks"
   | "runtimeEnded"
   | "stacktrace"
   | "tasks"
@@ -194,6 +197,14 @@ export const emptyStates = {
     title: "No variables.",
     body: "This instance is not carrying any global or local variables yet.",
   },
+  instanceJobs: {
+    title: "No jobs for this instance.",
+    body: "Jobs appear here while the instance waits on a timer, an async continuation, or a failed step that is being retried or was moved to dead-letter.",
+  },
+  instanceTasks: {
+    title: "No user tasks for this instance.",
+    body: "User tasks appear here once the instance reaches a user task. Fully automated workflows never create one.",
+  },
   jobs: {
     title: "No jobs on this tab.",
     body: "Try switching to Timers or Dead-letter, or trigger a workflow that schedules background work.",
@@ -205,6 +216,10 @@ export const emptyStates = {
   stacktrace: {
     title: "No stacktrace available.",
     body: "The engine has no recorded exception for this job. It may have succeeded after retries, or never raised.",
+  },
+  filteredResults: {
+    title: "No results match the active filters.",
+    body: "The engine found nothing for this filter combination. Remove a filter chip or use Reset filters.",
   },
   tasks: {
     title: "No tasks for this filter.",

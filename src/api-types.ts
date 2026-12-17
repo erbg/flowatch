@@ -71,6 +71,13 @@ export interface RequestOpts {
   // method (`.blob()` / `.arrayBuffer()`). Mutually exclusive with `raw` — if
   // both are set, `asResponse` wins.
   asResponse?: boolean | undefined;
+  /**
+   * Optional abort signal forwarded to the underlying fetch call. Used by the advanced-filter
+   * list screens so a superseded query (newer filter / page / sort) is
+   * cancelled instead of racing the latest one. An aborted call is logged like
+   * any other network failure (status 0) and rejects with the AbortError.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 export class FlowableError extends Error {
@@ -431,12 +438,26 @@ export interface FlowableHistoricProcessInstance extends FlowableProcessInstance
   durationInMillis?: number;
 }
 
+// GET /runtime/executions row. `activityId` is the activity the execution
+// currently sits in (null for the process-instance root and idle scopes).
+export interface FlowableExecution {
+  id: string;
+  parentId?: string | null;
+  superExecutionId?: string | null;
+  processInstanceId?: string;
+  activityId?: string | null;
+  suspended?: boolean;
+  tenantId?: string;
+}
+
 export interface FlowableHistoricActivity {
   id: string;
   activityId: string;
   activityName?: string;
   activityType: string;
   processInstanceId?: string;
+  /** Set on userTask activities: the id of the task the activity created. */
+  taskId?: string;
   startTime: string;
   endTime?: string;
   durationInMillis?: number;
