@@ -75,10 +75,10 @@ stages:
           - task: Docker@2
             displayName: Build and push an image to container registry
             inputs:
-              command: build
-              repository: ${{ variables.imageRepository }}
-              containerRegistry: ${{ variables.dockerRegistryServiceConnection }}
-              buildContext: '**'
+              containerRegistry: '${{ variables.dockerRegistryServiceConnection }}'
+              repository: '${{ variables.imageRepository }}'
+              command: 'build'
+              Dockerfile: './Dockerfile'
               arguments: '--build-arg BUILDID=$(Build.BuildId) --build-arg GL_BUILD_MODE=production --build-arg'
             
           - task: Docker@2
