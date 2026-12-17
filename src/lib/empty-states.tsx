@@ -72,6 +72,7 @@ export type ScreenKey =
   | "historicVariables"
   | "instanceDiagram"
   | "instanceDiagramNoXml"
+  | "filteredResults"
   | "instances"
   | "instanceVariables"
   | "jobs"
@@ -215,6 +216,10 @@ export const emptyStates = {
   stacktrace: {
     title: "No stacktrace available.",
     body: "The engine has no recorded exception for this job. It may have succeeded after retries, or never raised.",
+  },
+  filteredResults: {
+    title: "No results match the active filters.",
+    body: "The engine found nothing for this filter combination. Remove a filter chip or use Reset filters.",
   },
   tasks: {
     title: "No tasks for this filter.",

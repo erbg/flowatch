@@ -10,7 +10,7 @@ This document catalogs every Flowable REST endpoint that Flowatch consumes, grou
   - `appBase()` → `connectionRoot() + (cfg.appPath || "/app-api")`
   - `cmmnBase()` → `connectionRoot() + (cfg.cmmnPath || "/cmmn-api")` (forward-reserved, no consumer yet)
   - service base → `connectionRoot() + (cfg.servicePath || "/service")` (the main `baseUrl`)
-- **Auth** — pluggable `AuthStrategy`: `BasicAuthStrategy` (default), `BearerAuthStrategy` (paste-a-token), `OidcAuthStrategy` (PKCE OIDC). Installed at module load by `installStrategyForActiveConnection()`. The funnel awaits `authStrategy.authorizationHeader()` — never hard-codes Basic.
+- **Auth** — pluggable `AuthStrategy`: `BasicAuthStrategy` (default), `BearerAuthStrategy` (paste-a-token), `OidcAuthStrategy` (PKCE OIDC). Installed at module load by `installStrategyForActiveConnection()`. The funnel awaits `authStrategy.authorizationHeader()` — never hard-codes Basic. Independently of the strategy, an optional per-connection API key is sent in a custom header (`VITE_APIKEY_HEADER`, default `X-APIKey`). See [docs/claude/api-layer.md](claude/api-layer.md#optional-api-key-header-orthogonal-to-authstrategy).
 - **Content negotiation** — `Accept: application/json` by default; `Accept: */*` when the wrapper opts into `{ raw: true }` (used for XML downloads and exception stacktraces); `{ asResponse: true }` returns the raw `Response` for binary callers.
 - **Multipart** — deployment uploads bypass the JSON funnel and POST `FormData`.
 
