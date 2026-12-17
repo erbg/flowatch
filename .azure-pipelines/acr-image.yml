@@ -1,0 +1,132 @@
+# Azure DevOps pipeline: build the Flowatch SPA image and push it to an
+# Azure Container Registry (ACR).
+#
+# Steps: read version → docker build (amd64) → Trivy scan (blocks the push
+# on CRITICAL/HIGH vulnerabilities that have a fix) → docker push.
+#
+# One-time setup in Azure DevOps:
+#   1. Project settings → Service connections → New → Docker Registry →
+#      Azure Container Registry. Pick the registry and note the connection
+#      name.
+#   2. Set `acrServiceConnection` and `acrLoginServer` below (or override
+#      them as pipeline variables).
+#   3. Pipelines → New pipeline → Existing Azure Pipelines YAML file →
+#      select this file.
+#
+# Tags pushed on every run:
+#   <acrLoginServer>/<imageRepository>:<short-sha>
+#   <acrLoginServer>/<imageRepository>:<build-number>
+#   <acrLoginServer>/<imageRepository>:<app-version>   (from package.json)
+#   <acrLoginServer>/<imageRepository>:latest          (`latestBranch` only)
+
+trigger:
+  branches:
+    include:
+      - deploy/acr
+      - develop
+      - main
+  tags:
+    include:
+      - v*
+
+pr: none
+
+parameters:
+  - name: runTrivyScan
+    displayName: Scan the image with Trivy before pushing
+    type: boolean
+    default: true
+
+variables:
+  # Name of the Docker Registry service connection (type: Azure Container Registry).
+  acrServiceConnection: "<ACR-SERVICE-CONNECTION>"
+  # Login server of the registry, e.g. myregistry.azurecr.io
+  acrLoginServer: "<REGISTRY>.azurecr.io"
+  # Repository (image name) inside the registry.
+  imageRepository: "flowatch"
+  # Header name for the optional per-connection API key, baked into the
+  # bundle at build time. Empty → app default `X-APIKey`.
+  apiKeyHeader: ""
+  # Branch whose builds move the `latest` tag.
+  latestBranch: "refs/heads/deploy/acr"
+  # Trivy image used for the scan (pin to a version you trust).
+  trivyImage: "aquasec/trivy:0.77.0"
+  DOCKER_BUILDKIT: "1"
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Image
+    displayName: Build and push image to ACR
+    jobs:
+      - job: BuildPush
+        displayName: Build, scan, push
+        timeoutInMinutes: 30
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - bash: |
+              set -euo pipefail
+              short_sha="$(echo "$(Build.SourceVersion)" | cut -c1-7)"
+              app_version="$(node -p "require('./package.json').version")"
+              image="$(acrLoginServer)/$(imageRepository)"
+              tags="${short_sha} $(Build.BuildNumber) ${app_version}"
+              if [ "$(Build.SourceBranch)" = "$(latestBranch)" ]; then
+                tags="${tags} latest"
+              fi
+              echo "Image:   ${image}"
+              echo "Version: ${app_version}"
+              echo "Tags:    ${tags}"
+              echo "##vso[task.setvariable variable=shortSha]${short_sha}"
+              echo "##vso[task.setvariable variable=appVersion]${app_version}"
+              echo "##vso[task.setvariable variable=image]${image}"
+              echo "##vso[task.setvariable variable=imageTags]${tags}"
+            displayName: Compute version and tags
+
+          - task: Docker@2
+            displayName: Log in to ACR
+            inputs:
+              command: login
+              containerRegistry: $(acrServiceConnection)
+
+          - bash: |
+              set -euo pipefail
+              tag_args=()
+              for t in $(imageTags); do tag_args+=(--tag "$(image):${t}"); done
+              docker build \
+                --platform linux/amd64 \
+                --build-arg BUILD_SHA="$(shortSha)" \
+                --build-arg APP_VERSION="$(appVersion)" \
+                --build-arg VITE_APIKEY_HEADER="$(apiKeyHeader)" \
+                --label org.opencontainers.image.revision="$(Build.SourceVersion)" \
+                --label org.opencontainers.image.version="$(appVersion)" \
+                "${tag_args[@]}" \
+                .
+            displayName: Build image
+
+          - ${{ if eq(parameters.runTrivyScan, true) }}:
+              - bash: |
+                  set -euo pipefail
+                  docker run --rm \
+                    -v /var/run/docker.sock:/var/run/docker.sock \
+                    "$(trivyImage)" image \
+                    --severity CRITICAL,HIGH \
+                    --ignore-unfixed \
+                    --exit-code 1 \
+                    --no-progress \
+                    "$(image):$(shortSha)"
+                displayName: Trivy scan (blocks push on CRITICAL/HIGH)
+
+          - bash: |
+              set -euo pipefail
+              for t in $(imageTags); do
+                docker push "$(image):${t}"
+              done
+            displayName: Push image to ACR
+
+          - bash: |
+              echo "Pushed:"
+              for t in $(imageTags); do echo "  $(image):${t}"; done
+            displayName: Summary
