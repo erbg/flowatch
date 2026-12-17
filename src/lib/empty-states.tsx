@@ -75,6 +75,8 @@ export type ScreenKey =
   | "instances"
   | "instanceVariables"
   | "jobs"
+  | "instanceJobs"
+  | "instanceTasks"
   | "runtimeEnded"
   | "stacktrace"
   | "tasks"
@@ -193,6 +195,14 @@ export const emptyStates = {
   instanceVariables: {
     title: "No variables.",
     body: "This instance is not carrying any global or local variables yet.",
+  },
+  instanceJobs: {
+    title: "No jobs for this instance.",
+    body: "Jobs appear here while the instance waits on a timer, an async continuation, or a failed step that is being retried or was moved to dead-letter.",
+  },
+  instanceTasks: {
+    title: "No user tasks for this instance.",
+    body: "User tasks appear here once the instance reaches a user task. Fully automated workflows never create one.",
   },
   jobs: {
     title: "No jobs on this tab.",

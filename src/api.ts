@@ -738,6 +738,10 @@ const listTimerJobs = (params?: QueryParams) =>
   request<FlowablePage<FlowableJob>>("GET", "/management/timer-jobs", { params });
 const listDeadLetterJobs = (params?: QueryParams) =>
   request<FlowablePage<FlowableJob>>("GET", "/management/deadletter-jobs", { params });
+// Jobs parked while their process instance is suspended. Separate namespace
+// like timer / dead-letter jobs; read-only here (they resume with the instance).
+const listSuspendedJobs = (params?: QueryParams) =>
+  request<FlowablePage<FlowableJob>>("GET", "/management/suspended-jobs", { params });
 const executeJob = (id: string) =>
   request<void>("POST", `/management/jobs/${id}`, { body: { action: "execute" } });
 // Timer-job IDs live in a different namespace than executable-job IDs in
@@ -1091,6 +1095,7 @@ export const api = {
   getJob,
   listTimerJobs,
   listDeadLetterJobs,
+  listSuspendedJobs,
   executeJob,
   executeTimerJob,
   rescheduleTimerJob,

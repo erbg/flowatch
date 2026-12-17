@@ -151,7 +151,7 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
     }
   });
 
-  test("instance detail renders the three tabs (Runtime / History / Audit) with Runtime as default", async ({
+  test("instance detail renders the five tabs (Runtime / History / Tasks / Jobs / Audit) with Runtime as default", async ({
     page,
   }) => {
     await page.goto(`/instances/${runningInstance?.id ?? "any"}`);
@@ -159,9 +159,41 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
     await expect(tabs).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("instance-tab-runtime")).toHaveAttribute("data-on", "1");
     await expect(page.getByTestId("instance-tab-history")).toHaveAttribute("data-on", "0");
+    await expect(page.getByTestId("instance-tab-tasks")).toHaveAttribute("data-on", "0");
+    await expect(page.getByTestId("instance-tab-jobs")).toHaveAttribute("data-on", "0");
     await expect(page.getByTestId("instance-tab-audit")).toHaveAttribute("data-on", "0");
     // Diagram slot is visible on Runtime tab.
     await expect(page.getByTestId("instance-diagram-slot")).toBeVisible();
+  });
+
+  test("Tasks tab lists the instance's open user task and navigates to its detail", async ({
+    page,
+  }) => {
+    const fresh = await startInstance(`${BUSINESS_KEY}-tasks-tab`);
+    try {
+      await page.goto(`/instances/${fresh.id}?tab=tasks`);
+      const panel = page.getByTestId("instance-tasks-panel");
+      await expect(panel).toBeVisible({ timeout: 15_000 });
+      // Diagram stays visible next to the task list.
+      await expect(page.getByTestId("instance-diagram-slot")).toBeVisible();
+      const openRow = panel.locator('tr[data-task-open="1"]').first();
+      await expect(openRow).toBeVisible({ timeout: 15_000 });
+      await openRow.getByRole("link").click();
+      await expect(page).toHaveURL(/\/tasks\/[^/?]+$/);
+    } finally {
+      await cancelInstance(fresh.id);
+    }
+  });
+
+  test("Jobs tab renders the per-instance jobs panel", async ({ page }) => {
+    const fresh = await startInstance(`${BUSINESS_KEY}-jobs-tab`);
+    try {
+      await page.goto(`/instances/${fresh.id}?tab=jobs`);
+      await expect(page.getByTestId("instance-tab-jobs")).toHaveAttribute("data-on", "1");
+      await expect(page.getByTestId("instance-jobs-panel")).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await cancelInstance(fresh.id);
+    }
   });
 
   test("Audit tab hides the diagram slot (timeline-only perspective)", async ({ page }) => {

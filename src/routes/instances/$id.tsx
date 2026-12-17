@@ -27,7 +27,9 @@ import { Icon, PageHead } from "../../components";
 import { InstanceDiagramPanel } from "../../components/InstanceDiagramPanel";
 import { InstanceHistoricActivitiesPanel } from "../../components/InstanceHistoricActivitiesPanel";
 import { InstanceHistoricPanel } from "../../components/InstanceHistoricPanel";
+import { InstanceJobsPanel } from "../../components/InstanceJobsPanel";
 import { InstanceRuntimePanel } from "../../components/InstanceRuntimePanel";
+import { InstanceTasksPanel } from "../../components/InstanceTasksPanel";
 import { ErrorBox } from "../../lib/error-box";
 
 // `tab` is truly optional in the schema (no zod `.default()`) so TanStack
@@ -36,10 +38,10 @@ import { ErrorBox } from "../../lib/error-box";
 // for incoming navigations from /instances list, history list, start-instance
 // modal, etc. that previously expected `/instances/{id}` without query.
 const instanceDetailSearch = z.object({
-  tab: z.enum(["runtime", "history", "audit"]).optional(),
+  tab: z.enum(["runtime", "history", "tasks", "jobs", "audit"]).optional(),
 });
 
-export type InstanceDetailTab = "runtime" | "history" | "audit";
+export type InstanceDetailTab = "runtime" | "history" | "tasks" | "jobs" | "audit";
 
 export const Route = createFileRoute("/instances/$id")({
   validateSearch: instanceDetailSearch,
@@ -71,6 +73,23 @@ export const Route = createFileRoute("/instances/$id")({
         method: "GET",
         path: "/history/historic-activity-instances",
         desc: "Audit trail (per instance)",
+      },
+      {
+        method: "GET",
+        path: "/history/historic-task-instances",
+        desc: "Tasks (per instance, open + completed)",
+      },
+      { method: "GET", path: "/management/jobs", desc: "Executable jobs (per instance)" },
+      { method: "GET", path: "/management/timer-jobs", desc: "Timer jobs (per instance)" },
+      {
+        method: "GET",
+        path: "/management/suspended-jobs",
+        desc: "Suspended jobs (per instance)",
+      },
+      {
+        method: "GET",
+        path: "/management/deadletter-jobs",
+        desc: "Dead-letter jobs (per instance)",
       },
       {
         method: "GET",
@@ -141,6 +160,26 @@ function ProcessInstanceDetailRoute() {
         <button
           type="button"
           className="seg-btn"
+          data-on={tab === "tasks" ? "1" : "0"}
+          data-testid="instance-tab-tasks"
+          onClick={() => setTab("tasks")}
+        >
+          <Icon name="task" size={13} />
+          Tasks
+        </button>
+        <button
+          type="button"
+          className="seg-btn"
+          data-on={tab === "jobs" ? "1" : "0"}
+          data-testid="instance-tab-jobs"
+          onClick={() => setTab("jobs")}
+        >
+          <Icon name="job" size={13} />
+          Jobs
+        </button>
+        <button
+          type="button"
+          className="seg-btn"
           data-on={tab === "audit" ? "1" : "0"}
           data-testid="instance-tab-audit"
           onClick={() => setTab("audit")}
@@ -163,6 +202,16 @@ function ProcessInstanceDetailRoute() {
       {tab === "history" && (
         <div data-testid="instance-tabpanel-history">
           <InstanceHistoricPanel instanceId={id} />
+        </div>
+      )}
+      {tab === "tasks" && (
+        <div data-testid="instance-tabpanel-tasks">
+          <InstanceTasksPanel instanceId={id} />
+        </div>
+      )}
+      {tab === "jobs" && (
+        <div data-testid="instance-tabpanel-jobs">
+          <InstanceJobsPanel instanceId={id} />
         </div>
       )}
       {tab === "audit" && (
