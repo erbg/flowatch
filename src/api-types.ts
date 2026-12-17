@@ -162,6 +162,18 @@ export interface FlowableAppDefinition {
 
 // `url` is the engine-side content URL for file attachments (e.g.
 // /runtime/tasks/{id}/attachments/{aid}/content).
+/**
+ * Identity link on a runtime task (GET /runtime/tasks/{id}/identitylinks).
+ * Exactly one of `user` / `group` is set; the other comes back as null.
+ * `type` is "assignee", "owner", "candidate", "participant" or a custom type.
+ */
+export interface FlowableIdentityLink {
+  url?: string;
+  user?: string | null;
+  group?: string | null;
+  type: string;
+}
+
 export interface FlowableAttachment {
   id: string;
   name?: string;

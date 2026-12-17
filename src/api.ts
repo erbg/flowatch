@@ -52,6 +52,7 @@ export type {
   FlowableHistoricTask,
   FlowableHistoricVariable,
   FlowableHistoricVariableValue,
+  FlowableIdentityLink,
   FlowableJob,
   FlowablePage,
   FlowableProcessDefinition,
@@ -117,6 +118,7 @@ import type {
   FlowableHistoricDecisionExecution,
   FlowableHistoricProcessInstance,
   FlowableHistoricTask,
+  FlowableIdentityLink,
   FlowableJob,
   FlowablePage,
   FlowableProcessDefinition,
@@ -699,6 +701,14 @@ const listTaskAttachments = (taskId: string) =>
   request<FlowableAttachment[]>("GET", `/runtime/tasks/${taskId}/attachments`);
 
 /**
+ * List a runtime task's identity links: assignee, owner, candidate users /
+ * groups, participants. Response is a BARE ARRAY of FlowableIdentityLink.
+ * Verified live on flowable-rest 7.2.0 (unknown task id → 404).
+ */
+const listTaskIdentityLinks = (taskId: string) =>
+  request<FlowableIdentityLink[]>("GET", `/runtime/tasks/${taskId}/identitylinks`);
+
+/**
  * Story 21.2: add an attachment to a runtime task.
  *
  * Discriminated-union payload. The wrapper branches:
@@ -1156,6 +1166,7 @@ export const api = {
   updateTask,
   getTaskVariables,
   listTaskAttachments,
+  listTaskIdentityLinks,
   addTaskAttachment,
   getTaskAttachmentContent,
   deleteTaskAttachment,
