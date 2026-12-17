@@ -25,9 +25,6 @@ trigger:
       - deploy/acr
       - develop
       - main
-  tags:
-    include:
-      - v*
 
 pr: none
 
@@ -39,14 +36,14 @@ parameters:
 
 variables:
   # Name of the Docker Registry service connection (type: Azure Container Registry).
-  acrServiceConnection: "<ACR-SERVICE-CONNECTION>"
+  acrServiceConnection: "dc62627a-058e-4be2-87f3-401a21d9b11c"
   # Login server of the registry, e.g. myregistry.azurecr.io
-  acrLoginServer: "<REGISTRY>.azurecr.io"
+  acrLoginServer: "gruberregistry.azurecr.io"
   # Repository (image name) inside the registry.
   imageRepository: "flowatch"
   # Header name for the optional per-connection API key, baked into the
   # bundle at build time. Empty → app default `X-APIKey`.
-  apiKeyHeader: ""
+  apiKeyHeader: "X-APIKey"
   # Branch whose builds move the `latest` tag.
   latestBranch: "refs/heads/deploy/acr"
   # Trivy image used for the scan (pin to a version you trust).
