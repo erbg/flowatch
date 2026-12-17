@@ -40,8 +40,7 @@ variables:
   DOCKER_BUILDKIT: "1"
   tag: "latest"
 
-pool:
-  vmImage: ubuntu-latest
+pool: Azure-Beyond-Pool-Linux22
 
 stages:
   - stage: Image
