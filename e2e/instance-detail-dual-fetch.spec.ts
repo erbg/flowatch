@@ -35,6 +35,7 @@ interface FlowableDeployment {
 interface FlowableProcessInstance {
   id: string;
   businessKey?: string;
+  processDefinitionId?: string;
 }
 
 async function deleteFixtureDeployments() {
@@ -194,6 +195,48 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
       await expect(link).toBeVisible({ timeout: 15_000 });
       await link.click();
       await expect(page).toHaveURL(/\/tasks\/[^/?]+$/);
+    } finally {
+      await cancelInstance(fresh.id);
+    }
+  });
+
+  test("Migrate… moves a running instance to the newest definition version", async ({ page }) => {
+    const fresh = await startInstance(`${BUSINESS_KEY}-migrate`);
+    try {
+      // Deploy the fixture again: the engine creates a newer version.
+      await uploadFixture();
+      const defsRes = await fetch(
+        `${FLOWABLE}/repository/process-definitions?key=${PROCESS_KEY}&sort=version&order=desc&size=1`,
+        { headers: { Authorization: BASIC } },
+      );
+      const newest = ((await defsRes.json()) as FlowablePage<{ id: string }>).data[0];
+      expect(newest?.id).not.toBe(fresh.processDefinitionId);
+
+      await page.goto(`/instances/${fresh.id}`);
+      await page.getByTestId("migrate-instance").click();
+      const modal = page.getByTestId("migrate-instance-modal");
+      await expect(modal).toBeVisible();
+      await expect(modal.getByTestId("migrate-target")).toHaveValue(newest?.id ?? "", {
+        timeout: 15_000,
+      });
+      // The active user task exists in the new version under the same id.
+      await expect(modal.getByTestId("migrate-mapping-table")).toBeVisible();
+      await expect(modal.getByTestId("migrate-unmapped")).toHaveCount(0);
+      await modal.getByTestId("migrate-instance-submit").click();
+      await expect(modal).toBeHidden({ timeout: 15_000 });
+
+      // Engine state: the instance now runs on the newest version.
+      const instRes = await fetch(`${FLOWABLE}/runtime/process-instances/${fresh.id}`, {
+        headers: { Authorization: BASIC },
+      });
+      const inst = (await instRes.json()) as { processDefinitionId: string };
+      expect(inst.processDefinitionId).toBe(newest?.id);
+      // UI state: the runtime panel remounted and links the new definition.
+      await expect(
+        page
+          .getByTestId("instance-runtime-panel")
+          .locator(`a[href="/definitions/${encodeURIComponent(newest?.id ?? "")}"]`),
+      ).toBeVisible({ timeout: 15_000 });
     } finally {
       await cancelInstance(fresh.id);
     }

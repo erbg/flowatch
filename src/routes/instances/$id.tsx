@@ -22,6 +22,7 @@
  */
 
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import React from "react";
 import { z } from "zod";
 import { Icon, PageHead } from "../../components";
 import { InstanceDiagramPanel } from "../../components/InstanceDiagramPanel";
@@ -96,6 +97,11 @@ export const Route = createFileRoute("/instances/$id")({
         path: "/repository/process-definitions/{id}/resourcedata",
         desc: "Process diagram XML",
       },
+      {
+        method: "POST",
+        path: "/runtime/process-instances/{id}/migrate",
+        desc: "Migrate to another definition version",
+      },
       { method: "DELETE", path: "/runtime/process-instances/{id}", desc: "Cancel" },
     ],
   },
@@ -117,6 +123,9 @@ function ProcessInstanceDetailRoute() {
   const { tab: tabParam } = Route.useSearch();
   const navigate = useNavigate();
   const tab: InstanceDetailTab = tabParam ?? "runtime";
+  // Bumped after a migration: remounts the diagram and every tab panel so
+  // they refetch against the new definition version.
+  const [revision, setRevision] = React.useState(0);
 
   const setTab = (next: InstanceDetailTab) => {
     navigate({
@@ -188,37 +197,39 @@ function ProcessInstanceDetailRoute() {
           Audit
         </button>
       </div>
-      <div
-        data-testid="instance-diagram-slot"
-        style={diagramHidden ? { display: "none" } : undefined}
-      >
-        <InstanceDiagramPanel instanceId={id} />
-      </div>
-      {tab === "runtime" && (
-        <div data-testid="instance-tabpanel-runtime">
-          <InstanceRuntimePanel instanceId={id} />
+      <React.Fragment key={revision}>
+        <div
+          data-testid="instance-diagram-slot"
+          style={diagramHidden ? { display: "none" } : undefined}
+        >
+          <InstanceDiagramPanel instanceId={id} />
         </div>
-      )}
-      {tab === "history" && (
-        <div data-testid="instance-tabpanel-history">
-          <InstanceHistoricPanel instanceId={id} />
-        </div>
-      )}
-      {tab === "tasks" && (
-        <div data-testid="instance-tabpanel-tasks">
-          <InstanceTasksPanel instanceId={id} />
-        </div>
-      )}
-      {tab === "jobs" && (
-        <div data-testid="instance-tabpanel-jobs">
-          <InstanceJobsPanel instanceId={id} />
-        </div>
-      )}
-      {tab === "audit" && (
-        <div data-testid="instance-tabpanel-audit">
-          <InstanceHistoricActivitiesPanel instanceId={id} />
-        </div>
-      )}
+        {tab === "runtime" && (
+          <div data-testid="instance-tabpanel-runtime">
+            <InstanceRuntimePanel instanceId={id} onMigrated={() => setRevision((r) => r + 1)} />
+          </div>
+        )}
+        {tab === "history" && (
+          <div data-testid="instance-tabpanel-history">
+            <InstanceHistoricPanel instanceId={id} />
+          </div>
+        )}
+        {tab === "tasks" && (
+          <div data-testid="instance-tabpanel-tasks">
+            <InstanceTasksPanel instanceId={id} />
+          </div>
+        )}
+        {tab === "jobs" && (
+          <div data-testid="instance-tabpanel-jobs">
+            <InstanceJobsPanel instanceId={id} />
+          </div>
+        )}
+        {tab === "audit" && (
+          <div data-testid="instance-tabpanel-audit">
+            <InstanceHistoricActivitiesPanel instanceId={id} />
+          </div>
+        )}
+      </React.Fragment>
     </div>
   );
 }

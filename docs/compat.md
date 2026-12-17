@@ -46,7 +46,8 @@ Each Flowable engine module exposes a separate REST root URL. From this image:
 | FR-15..18 | `/runtime/process-instances` + `/variables` | ✅ | List, start, cancel, vars read |
 | FR-20..21 | `/runtime/tasks` + action POST | ✅ | claim/complete/delegate/resolve/unclaim |
 | FR-22 | `/form/form-data` | ✅ | Task forms render+submit work |
-| FR-24..27 | `/management/jobs`, `/management/timer-jobs`, `/management/deadletter-jobs`, exception-stacktrace | ✅ | |
+| FR-24..27 | `/management/jobs`, `/management/timer-jobs`, `/management/deadletter-jobs`, `/management/suspended-jobs`, exception-stacktrace | ✅ | All four accept `processInstanceId` (instance Jobs tab). |
+| Instance migration | `POST /runtime/process-instances/{id}/migrate` | ✅ | Verified on 7.x: `200`, empty body. `…/migrate/validate` does not exist per instance. |
 | FR-28 | `/history/historic-*` | ✅ | |
 | FR-30..31 | `/identity/users`, `/identity/groups`, `listTenants` synth from `/repository/deployments` | ✅ | |
 | FR-32..34 | `/dmn-api/dmn-repository/*`, `/dmn-api/dmn-rule/execute` | ✅ | DMN sub-app live |

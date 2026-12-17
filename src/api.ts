@@ -567,6 +567,16 @@ const getProcessInstance = (id: string) =>
   request<FlowableProcessInstance>("GET", `/runtime/process-instances/${id}`);
 const startProcessInstance = (body: Record<string, unknown>) =>
   request<FlowableProcessInstance>("POST", "/runtime/process-instances", { body });
+// Migration document for POST /runtime/process-instances/{id}/migrate.
+// Activities whose id exists in the target definition are mapped
+// automatically by the engine; `activityMappings` is only needed for ids
+// that changed. The engine returns 200 with an empty body.
+export interface ProcessInstanceMigrationDocument {
+  toProcessDefinitionId: string;
+  activityMappings?: { fromActivityId: string; toActivityId: string }[];
+}
+const migrateProcessInstance = (id: string, doc: ProcessInstanceMigrationDocument) =>
+  request<void>("POST", `/runtime/process-instances/${id}/migrate`, { body: doc });
 const deleteProcessInstance = (id: string, reason?: string) =>
   request<void>(
     "DELETE",
@@ -1130,6 +1140,7 @@ export const api = {
   getProcessInstance,
   startProcessInstance,
   deleteProcessInstance,
+  migrateProcessInstance,
   getProcessInstanceVariables,
   updateInstanceVariables,
   deleteInstanceVariable,
