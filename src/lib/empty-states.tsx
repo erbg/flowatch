@@ -81,6 +81,7 @@ export type ScreenKey =
   | "runtimeEnded"
   | "stacktrace"
   | "tasks"
+  | "taskIdentityLinks"
   | "tenants"
   | "users";
 
@@ -200,6 +201,10 @@ export const emptyStates = {
   instanceJobs: {
     title: "No jobs for this instance.",
     body: "Jobs appear here while the instance waits on a timer, an async continuation, or a failed step that is being retried or was moved to dead-letter.",
+  },
+  taskIdentityLinks: {
+    title: "No identity links on this task.",
+    body: "Identity links record who is involved in a task: assignee, owner, candidate users and groups, and participants. Set candidates in the BPMN model or via POST /runtime/tasks/{taskId}/identitylinks.",
   },
   instanceTasks: {
     title: "No user tasks for this instance.",
