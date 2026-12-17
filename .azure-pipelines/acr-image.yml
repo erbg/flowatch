@@ -38,6 +38,7 @@ variables:
   # Branch whose builds move the `latest` tag.
   latestBranch: "refs/heads/deploy/acr"
   DOCKER_BUILDKIT: "1"
+  tag: "latest"
 
 pool:
   vmImage: ubuntu-latest
@@ -76,16 +77,16 @@ stages:
             inputs:
               command: build
               repository: ${{ variables.imageRepository }}
-              containerRegistry: ${{ parameters.dockerRegistryServiceConnection }}
+              containerRegistry: ${{ variables.dockerRegistryServiceConnection }}
               buildContext: '**'
-              arguments: '--build-arg BUILDID=$(Build.BuildId) --build-arg GL_BUILD_MODE=production --build-arg SERVICE_NAME=${{ parameters.datadog_serviceName }} '
+              arguments: '--build-arg BUILDID=$(Build.BuildId) --build-arg GL_BUILD_MODE=production --build-arg'
             
           - task: Docker@2
             displayName: Build and push the image to container registry
             inputs:
               command: Push
               repository: ${{ variables.imageRepository }}
-              containerRegistry: ${{ parameters.dockerRegistryServiceConnection }}
+              containerRegistry: ${{ variables.dockerRegistryServiceConnection }}
               tags: |
                 ${{ variables.tag }}
         
