@@ -38,7 +38,6 @@ variables:
   # Branch whose builds move the `latest` tag.
   latestBranch: "refs/heads/deploy/acr"
   DOCKER_BUILDKIT: "1"
-  tag: "latest"
 
 pool: Azure-Beyond-Pool-Linux22
 
@@ -82,9 +81,7 @@ stages:
           - task: Docker@2
             displayName: Build and push the image to container registry
             inputs:
-              command: Push
-              repository: ${{ variables.imageRepository }}
-              containerRegistry: ${{ variables.acrServiceConnection }}
-              tags: |
-                ${{ variables.tag }}
-        
+              containerRegistry: '${{ variables.acrServiceConnection }}'
+              repository: '${{ variables.imageRepository }}'
+              command: 'Push'
+  
