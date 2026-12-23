@@ -2033,6 +2033,32 @@ html[data-look="industrial"] .kpi {
   font-size: 12px;
   color: var(--fg-soft);
 }
+.adv-status-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 320px;
+  padding: 2px 9px;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-soft);
+  cursor: pointer;
+}
+.adv-status-default:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.adv-status-default:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.adv-status-default .adv-chip-val {
+  font-family: var(--font-mono);
+  color: var(--fg);
+}
 .adv-chip .adv-chip-val {
   font-family: var(--font-mono);
   color: var(--fg);
@@ -2066,6 +2092,7 @@ html[data-look="industrial"] .kpi {
 .adv-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-auto-flow: dense;
   gap: 10px 12px;
 }
 .adv-field {
@@ -2095,10 +2122,39 @@ html[data-look="industrial"] .kpi {
 .adv-field[data-disabled="1"] label {
   color: var(--fg-mute);
 }
+/* A From/To pair needs two input widths: span two grid columns so the
+   datetime inputs never spill into the neighbouring field. */
+.adv-field-range {
+  grid-column: span 2;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.adv-legend {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fg-soft);
+  padding: 0;
+  margin-bottom: 4px;
+}
 .adv-range {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
+}
+.adv-range .input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 560px) {
+  .adv-field-range {
+    grid-column: auto;
+  }
+  .adv-range {
+    grid-template-columns: 1fr;
+  }
 }
 .adv-section-toggle {
   all: unset;

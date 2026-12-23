@@ -51,12 +51,14 @@ Since Story 34.2 (2026-06-17) the bundled stack uses **Flowable's native CORS su
 ```
 FLOWABLE_REST_APP_CORS_ENABLED=true
 FLOWABLE_REST_APP_CORS_ALLOWEDORIGINS=http://localhost:5173
-FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS=Authorization,Content-Type,Accept
+FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS=Authorization,Content-Type,Accept,X-APIKey
 FLOWABLE_REST_APP_CORS_ALLOWEDMETHODS=GET,POST,PUT,DELETE,OPTIONS
 FLOWABLE_REST_APP_CORS_ALLOWCREDENTIALS=true
 ```
 
 The `ALLOWED_ORIGIN` env var (same variable the old nginx used) feeds `FLOWABLE_REST_APP_CORS_ALLOWEDORIGINS` — default `http://localhost:5173`.
+
+The API-key header (see [API gateway / API-key header](#api-gateway--api-key-header)) is not a CORS-safelisted header, so it must be in `ALLOWEDHEADERS` too. The bundled compose file adds `${APIKEY_HEADER:-X-APIKey}`; set `APIKEY_HEADER` to the same value as the SPA's `VITE_APIKEY_HEADER` when you change the name.
 
 ### Setting a production origin
 
@@ -96,6 +98,7 @@ docker build --build-arg VITE_APIKEY_HEADER=x-gravitee-api-key -t flowatch:gravi
 
 Notes:
 
+- **CORS:** the header triggers a preflight, so the engine (or the gateway answering the preflight) must list it in its allowed headers — for the bundled stack set `APIKEY_HEADER=<name> docker compose up -d` to match `VITE_APIKEY_HEADER`; for your own engine add it to `FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS`. Without it the browser blocks every request.
 - Vite bakes the name into the bundle, so changing it needs a rebuild or a dev-server restart. The published image (`make engine-up-flowatch`) always uses `X-APIKey`.
 - An empty or invalid name, or `Authorization`, falls back to `X-APIKey`. The connection modal shows the effective name ("sent as … header").
 - **CORS:** the custom header triggers a browser preflight. Add it to the gateway's `Access-Control-Allow-Headers`. When it goes straight to Flowable, add it to `FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS`, e.g. `Authorization,Content-Type,Accept,x-gravitee-api-key`.

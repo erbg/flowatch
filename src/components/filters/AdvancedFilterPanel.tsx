@@ -42,6 +42,13 @@ export interface AdvancedFilterPanelProps {
   variables: React.ReactNode;
   /** Optional note (e.g. detected engine version). */
   note?: React.ReactNode | undefined;
+  /**
+   * The applied status when it is the DEFAULT (so no removable status chip
+   * exists). Rendered as a muted, always-visible chip so the operator can see
+   * the list is already narrowed (e.g. to running instances) without opening
+   * the panel; clicking it opens the filters. `hint` says what else exists.
+   */
+  defaultStatus?: { label: string; hint: string } | undefined;
 }
 
 export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
@@ -62,6 +69,7 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
   advanced,
   variables,
   note,
+  defaultStatus,
 }) => {
   const bodyId = `${idPrefix}-filters-body`;
   const advId = `${idPrefix}-filters-advanced`;
@@ -87,6 +95,19 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
             </span>
           )}
         </button>
+        {defaultStatus && !chips.some((c) => c.key === "status") && (
+          <button
+            type="button"
+            className="adv-status-default"
+            onClick={() => onOpenChange(true)}
+            title={defaultStatus.hint}
+            aria-label={`Status: ${defaultStatus.label} (default). ${defaultStatus.hint} Open the filters to change it.`}
+            data-testid="status-default-chip"
+          >
+            <span>Status:</span>
+            <span className="adv-chip-val">{defaultStatus.label}</span>
+          </button>
+        )}
         <ActiveFilterChips chips={chips} onRemove={onRemoveChip} disabled={loading} />
         <span className="adv-count" aria-live="polite" data-testid="filters-result-count">
           {loading || total === null ? (

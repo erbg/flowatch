@@ -115,22 +115,8 @@ export const FilterRange: React.FC<FilterRangeProps> = ({
   const disabled = !!disabledReason;
   const hintId = `${idPrefix}-hint`;
   return (
-    <fieldset
-      className="adv-field"
-      data-disabled={disabled ? "1" : "0"}
-      style={{ border: 0, padding: 0, margin: 0 }}
-    >
-      <legend
-        style={{
-          fontSize: 11.5,
-          fontWeight: 500,
-          color: "var(--fg-soft)",
-          padding: 0,
-          marginBottom: 4,
-        }}
-      >
-        {label}
-      </legend>
+    <fieldset className="adv-field adv-field-range" data-disabled={disabled ? "1" : "0"}>
+      <legend className="adv-legend">{label}</legend>
       <div className="adv-range">
         <input
           id={`${idPrefix}-from`}
