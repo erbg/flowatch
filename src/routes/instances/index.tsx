@@ -94,7 +94,11 @@ export const loadProcessInstances = async (
   signal?: AbortSignal,
 ): Promise<InstancesLoaderData> => {
   const caps = await loadEngineCapabilities();
-  const view = resolveListView("instances", search);
+  const view = resolveListView(
+    "instances",
+    search,
+    INSTANCE_SORTS.map((o) => o.key),
+  );
   const filters = getFilterSession("instances", emptyInstanceFilters).applied;
   const built = buildInstanceQuery(filters, {
     caps,

@@ -89,9 +89,21 @@ describe("InstanceTasksPanel", () => {
     expect(spy).toHaveBeenCalledWith({
       processInstanceId: "pi-1",
       size: 200,
+      start: 0,
       sort: "startTime",
       order: "asc",
     });
+  });
+
+  it("walks every page so open tasks past the first 200 rows are counted", async () => {
+    const row = (id: string, end?: string) =>
+      ({ id, endTime: end }) as unknown as FlowableHistoricTask;
+    const first = Array.from({ length: 200 }, (_, i) => row(`t${i}`, "2026-01-01T00:00:00Z"));
+    spy.mockResolvedValueOnce({ ...page(first), total: 201 });
+    spy.mockResolvedValueOnce({ ...page([row("open-1")]), total: 201 });
+    const all = await fetchInstanceTasksOrNull("pi-1");
+    expect(all).toHaveLength(201);
+    expect(spy).toHaveBeenNthCalledWith(2, expect.objectContaining({ start: 200 }));
   });
 
   it("returns null on 404 and propagates other errors", async () => {

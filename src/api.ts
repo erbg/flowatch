@@ -370,7 +370,7 @@ export async function request<T = unknown>(
   path: string,
   opts: RequestOpts = {},
 ): Promise<T> {
-  const { params, body, base, raw, asResponse, signal } = opts;
+  const { params, body, base, raw, asResponse, signal, apiKey } = opts;
   const root = (base || cfg.baseUrl).replace(/\/$/, "");
   const url = root + path + qs(params);
   const t0 = performance.now();
@@ -393,7 +393,7 @@ export async function request<T = unknown>(
     };
     const authHeader = await authStrategy.authorizationHeader();
     if (authHeader !== null) headers.Authorization = authHeader;
-    const keyHeaders = apiKeyHeaders(apiKeyProvider());
+    const keyHeaders = apiKeyHeaders(apiKey ?? apiKeyProvider());
     Object.assign(headers, keyHeaders);
     if (body) {
       headers["Content-Type"] = "application/json";
@@ -1085,17 +1085,20 @@ const pingForConn = async (conn: {
   const rawBase = conn.baseUrl.replace(/\/+$/, "");
   const effectiveBase = sp && !rawBase.endsWith(sp) ? rawBase + sp : rawBase;
   const prev = authStrategy;
-  const prevKey = apiKeyProvider;
   authStrategy = new BasicAuthStrategy(() => ({
     username: conn.username ?? "",
     password: conn.password ?? "",
   }));
-  apiKeyProvider = () => conn.apiKey ?? "";
   try {
-    return await request<FlowableEngineInfo>("GET", "/management/engine", { base: effectiveBase });
+    // The key travels per call (opts.apiKey), never via the global provider, so
+    // concurrent requests of the active connection can't leak it or pick up
+    // the tested connection's key.
+    return await request<FlowableEngineInfo>("GET", "/management/engine", {
+      base: effectiveBase,
+      apiKey: conn.apiKey ?? "",
+    });
   } finally {
     authStrategy = prev;
-    apiKeyProvider = prevKey;
   }
 };
 

@@ -203,4 +203,12 @@ describe("filter store", () => {
     // back-link without search params restores the last view
     expect(resolveListView("instances", {})).toMatchObject({ page: 3, sort: "businessKey" });
   });
+
+  it("list view: an unknown ?sort= falls back to the default and is never remembered", () => {
+    const known = ["startTime", "businessKey"];
+    expect(resolveListView("instances", { sort: "bogus" }, known).sort).toBe("");
+    // the bad key was not persisted: a plain visit does not restore it
+    expect(resolveListView("instances", {}, known).sort).toBe("");
+    expect(resolveListView("instances", { sort: "businessKey" }, known).sort).toBe("businessKey");
+  });
 });

@@ -109,7 +109,11 @@ export const loadTasks = async (
     }, 0);
   }
   const caps = await loadEngineCapabilities();
-  const view = resolveListView("tasks", search);
+  const view = resolveListView(
+    "tasks",
+    search,
+    TASK_SORTS.map((o) => o.key),
+  );
   const filters = getFilterSession("tasks", emptyTaskFilters).applied;
   const built = buildAnyTaskQuery(filters, {
     caps,

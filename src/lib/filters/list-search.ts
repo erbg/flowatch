@@ -37,13 +37,25 @@ export interface ListSearch {
   order?: "asc" | "desc" | undefined;
 }
 
-/** URL → remembered view → defaults. Remembers the result. */
-export function resolveListView(page: FilterPage, search: ListSearch): ListView {
+/**
+ * URL → remembered view → defaults. Remembers the result.
+ *
+ * `knownSorts` (the screen's sort-option keys) guards against a hand-edited or
+ * stale `?sort=`: an unknown key falls back to the default sort ("") and is
+ * never remembered, so it cannot wedge the list on a builder error.
+ */
+export function resolveListView(
+  page: FilterPage,
+  search: ListSearch,
+  knownSorts?: readonly string[],
+): ListView {
   const prev = getListView(page);
+  const known = (s: string | undefined): string | undefined =>
+    s === undefined || !knownSorts || knownSorts.includes(s) ? s : undefined;
   const view: ListView = {
     page: search.page ?? prev?.page ?? 1,
     size: search.size ?? prev?.size ?? DEFAULT_PAGE_SIZE,
-    sort: search.sort ?? prev?.sort ?? "",
+    sort: known(search.sort) ?? known(prev?.sort) ?? "",
     order: search.order ?? prev?.order ?? "desc",
   };
   setListView(page, view);

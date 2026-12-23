@@ -78,6 +78,8 @@ export interface RequestOpts {
    * any other network failure (status 0) and rejects with the AbortError.
    */
   signal?: AbortSignal | undefined;
+  /** Per-call API key (overrides the active connection's) — used by connection test pings. */
+  apiKey?: string | undefined;
 }
 
 export class FlowableError extends Error {

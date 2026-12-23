@@ -30,18 +30,29 @@ type TaskWide = FlowableHistoricTask & {
 };
 
 const PAGE_SIZE = 200;
+// Safety cap on pages walked per instance (PAGE_SIZE × MAX_PAGES tasks).
+const MAX_PAGES = 25;
 
 export const fetchInstanceTasksOrNull = async (
   instanceId: string,
 ): Promise<FlowableHistoricTask[] | null> => {
   try {
-    const page = await api.listHistoricTasks({
-      processInstanceId: instanceId,
-      size: PAGE_SIZE,
-      sort: "startTime",
-      order: "asc",
-    });
-    return page.data ?? [];
+    // Walk every page: the "open / N" badge must not undercount open tasks
+    // created after the first PAGE_SIZE historic rows.
+    const all: FlowableHistoricTask[] = [];
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const page = await api.listHistoricTasks({
+        processInstanceId: instanceId,
+        size: PAGE_SIZE,
+        start: all.length,
+        sort: "startTime",
+        order: "asc",
+      });
+      const rows = page.data ?? [];
+      all.push(...rows);
+      if (rows.length < PAGE_SIZE || all.length >= (page.total ?? 0)) break;
+    }
+    return all;
   } catch (err) {
     if (err instanceof FlowableError && err.status === 404) return null;
     throw err;
