@@ -65,11 +65,13 @@ export type {
   FlowableVariable,
   FlowableVariableInput,
   HTTPMethod,
+  ProcessInstanceMigrationDocument,
   QueryParams,
   RequestOpts,
 } from "./api-types";
 export { FlowableError } from "./api-types";
 
+import { createAdvancedApi } from "./api-advanced";
 import {
   getAppDefinition,
   getAppDeploymentResource,
@@ -114,11 +116,7 @@ import type {
   FlowableDmnExecutionAudit,
   FlowableEngineInfo,
   FlowableEventSubscription,
-  FlowableExecution,
   FlowableHistoricDecisionExecution,
-  FlowableHistoricProcessInstance,
-  FlowableHistoricTask,
-  FlowableIdentityLink,
   FlowableJob,
   FlowablePage,
   FlowableProcessDefinition,
@@ -294,11 +292,9 @@ export function getAuthStrategy(): AuthStrategy {
   return authStrategy;
 }
 
-// ── Optional API-key header (independent of the auth strategy) ────────────
-// Returns the active connection's API key ("" → no header). Installed by
-// install-auth-strategy.ts as a LIVE getter (edits apply without re-install);
-// lives outside AuthStrategy on purpose — the key is sent IN ADDITION to the
-// Basic / Bearer / OIDC Authorization header. See lib/api-key-header.ts.
+// Optional API-key header, sent IN ADDITION to the Authorization header (so it
+// lives outside AuthStrategy). Live getter installed by install-auth-strategy.ts;
+// "" → no header. See lib/api-key-header.ts.
 let apiKeyProvider: () => string = () => "";
 export function setApiKeyProvider(p: () => string): void {
   apiKeyProvider = p;
@@ -542,48 +538,15 @@ const updateProcessDefinition = (id: string, fields: Partial<{ category: string 
 const getProcessDefinitionResource = (id: string): Promise<string> =>
   request<string>("GET", `/repository/process-definitions/${id}/resourcedata`, { raw: true });
 
+// Advanced wrappers (POST /query/*, migrate, ...) live in api-advanced.ts (NFR-21).
+const advancedApi = createAdvancedApi(request);
 // ── Runtime ───────────────────────────────────────────────────────────────
 const listProcessInstances = (params?: QueryParams) =>
   request<FlowablePage<FlowableProcessInstance>>("GET", "/runtime/process-instances", { params });
-// ── Advanced server-side filtering (POST /query/*) ───────────────────────
-// The engine executes every filter, the pagination (start/size) and the
-// sorting (sort/order) — all carried in the JSON body (PaginateRequest).
-// Bodies are produced by the typed builders in lib/filters/query-builders.ts.
-const queryProcessInstances = (body: object, signal?: AbortSignal) =>
-  request<FlowablePage<FlowableProcessInstance>>("POST", "/query/process-instances", {
-    body,
-    signal,
-  });
-const queryHistoricProcessInstances = (body: object, signal?: AbortSignal) =>
-  request<FlowablePage<FlowableHistoricProcessInstance>>(
-    "POST",
-    "/query/historic-process-instances",
-    { body, signal },
-  );
-const queryTasks = (body: object, signal?: AbortSignal) =>
-  request<FlowablePage<FlowableTask>>("POST", "/query/tasks", { body, signal });
-const queryHistoricTasks = (body: object, signal?: AbortSignal) =>
-  request<FlowablePage<FlowableHistoricTask>>("POST", "/query/historic-task-instances", {
-    body,
-    signal,
-  });
 const getProcessInstance = (id: string) =>
   request<FlowableProcessInstance>("GET", `/runtime/process-instances/${id}`);
 const startProcessInstance = (body: Record<string, unknown>) =>
   request<FlowableProcessInstance>("POST", "/runtime/process-instances", { body });
-// Executions of one process instance: where its tokens currently sit.
-const listExecutions = (params?: QueryParams) =>
-  request<FlowablePage<FlowableExecution>>("GET", "/runtime/executions", { params });
-// Migration document for POST /runtime/process-instances/{id}/migrate.
-// Activities whose id exists in the target definition are mapped
-// automatically by the engine; `activityMappings` is only needed for ids
-// that changed. The engine returns 200 with an empty body.
-export interface ProcessInstanceMigrationDocument {
-  toProcessDefinitionId: string;
-  activityMappings?: { fromActivityId: string; toActivityId: string }[];
-}
-const migrateProcessInstance = (id: string, doc: ProcessInstanceMigrationDocument) =>
-  request<void>("POST", `/runtime/process-instances/${id}/migrate`, { body: doc });
 const deleteProcessInstance = (id: string, reason?: string) =>
   request<void>(
     "DELETE",
@@ -701,14 +664,6 @@ const listTaskAttachments = (taskId: string) =>
   request<FlowableAttachment[]>("GET", `/runtime/tasks/${taskId}/attachments`);
 
 /**
- * List a runtime task's identity links: assignee, owner, candidate users /
- * groups, participants. Response is a BARE ARRAY of FlowableIdentityLink.
- * Verified live on flowable-rest 7.2.0 (unknown task id → 404).
- */
-const listTaskIdentityLinks = (taskId: string) =>
-  request<FlowableIdentityLink[]>("GET", `/runtime/tasks/${taskId}/identitylinks`);
-
-/**
  * Story 21.2: add an attachment to a runtime task.
  *
  * Discriminated-union payload. The wrapper branches:
@@ -810,10 +765,6 @@ const listTimerJobs = (params?: QueryParams) =>
   request<FlowablePage<FlowableJob>>("GET", "/management/timer-jobs", { params });
 const listDeadLetterJobs = (params?: QueryParams) =>
   request<FlowablePage<FlowableJob>>("GET", "/management/deadletter-jobs", { params });
-// Jobs parked while their process instance is suspended. Separate namespace
-// like timer / dead-letter jobs; read-only here (they resume with the instance).
-const listSuspendedJobs = (params?: QueryParams) =>
-  request<FlowablePage<FlowableJob>>("GET", "/management/suspended-jobs", { params });
 const executeJob = (id: string) =>
   request<void>("POST", `/management/jobs/${id}`, { body: { action: "execute" } });
 // Timer-job IDs live in a different namespace than executable-job IDs in
@@ -1090,9 +1041,8 @@ const pingForConn = async (conn: {
     password: conn.password ?? "",
   }));
   try {
-    // The key travels per call (opts.apiKey), never via the global provider, so
-    // concurrent requests of the active connection can't leak it or pick up
-    // the tested connection's key.
+    // Key travels per call (opts.apiKey), never via the global provider, so
+    // concurrent requests can't leak or pick up the tested connection's key.
     return await request<FlowableEngineInfo>("GET", "/management/engine", {
       base: effectiveBase,
       apiKey: conn.apiKey ?? "",
@@ -1113,6 +1063,7 @@ const runRaw = (method: HTTPMethod, path: string, body?: unknown) => {
 };
 
 export const api = {
+  ...advancedApi,
   config: (): FlowableConfig => ({ ...cfg }),
   setConfig: (next: Partial<FlowableConfig>): void => {
     // Per AC-5 the re-probe fires when the *connection* changes — baseUrl,
@@ -1133,10 +1084,6 @@ export const api = {
   },
   log: (): ApiLogEntry[] => [...API_LOG],
   // Auth (Story 28.1 — pluggable AuthStrategy seam)
-  queryProcessInstances,
-  queryHistoricProcessInstances,
-  queryTasks,
-  queryHistoricTasks,
   setAuthStrategy,
   getAuthStrategy,
   setApiKeyProvider,
@@ -1158,8 +1105,6 @@ export const api = {
   getProcessInstance,
   startProcessInstance,
   deleteProcessInstance,
-  migrateProcessInstance,
-  listExecutions,
   getProcessInstanceVariables,
   updateInstanceVariables,
   deleteInstanceVariable,
@@ -1169,7 +1114,6 @@ export const api = {
   updateTask,
   getTaskVariables,
   listTaskAttachments,
-  listTaskIdentityLinks,
   addTaskAttachment,
   getTaskAttachmentContent,
   deleteTaskAttachment,
@@ -1182,7 +1126,6 @@ export const api = {
   getJob,
   listTimerJobs,
   listDeadLetterJobs,
-  listSuspendedJobs,
   executeJob,
   executeTimerJob,
   rescheduleTimerJob,
