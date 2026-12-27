@@ -2,7 +2,7 @@
 
 /**
  * ProcessDefinitionSelector: client-side narrowing up to 500 definitions,
- * server-side search above. The engine is mocked at window.fetch (P-009).
+ * server-side search above. Pattern P-009: the engine is mocked at window.fetch.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
