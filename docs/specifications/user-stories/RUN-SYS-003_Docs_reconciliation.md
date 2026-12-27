@@ -18,3 +18,6 @@ As a maintainer, I want the docs to match the code, so that contributors are not
 
 **Given** `CLAUDE.md`
 **Then** the "No TypeScript" convention is corrected to describe the TypeScript + Biome reality
+
+**Given** `_bmad-output/project-context.md` (private repo, loaded by the BMAD create-story, dev-story and code-review skills)
+**Then** its stack, routing, testing, linting, CI and CORS rules describe the current code: TypeScript strict, TanStack Router, Vitest, Playwright, Biome, GitHub Actions and native Flowable CORS. This story is done before Epic 41 starts.

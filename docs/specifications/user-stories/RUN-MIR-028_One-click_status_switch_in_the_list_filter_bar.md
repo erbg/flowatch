@@ -24,7 +24,3 @@ As Mira (an operator scanning running work and history), I want to switch an Ins
 
 **Given** keyboard or screen-reader use
 **Then** the control is a labelled `radiogroup` with arrow-key navigation and an announced result count; it is covered by a component test and an e2e asserting the issued `POST /query/*` endpoint changes
-
----
-
-## v2+ Placeholder Epics (no stories — gated)
