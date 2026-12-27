@@ -224,6 +224,8 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
       await expect(modal.getByTestId("migrate-unmapped")).toHaveCount(0);
       await modal.getByTestId("migrate-instance-submit").click();
       await expect(modal).toBeHidden({ timeout: 15_000 });
+      // Story 40.8: the Migrate button is remounted, focus goes to its tab.
+      await expect(page.getByTestId("instance-tab-runtime")).toBeFocused();
 
       // Engine state: the instance now runs on the newest version.
       const instRes = await fetch(`${FLOWABLE}/runtime/process-instances/${fresh.id}`, {

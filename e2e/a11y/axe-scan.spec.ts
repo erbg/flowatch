@@ -148,10 +148,13 @@ async function scanCell(
     look: Look;
     theme: Theme;
     mode: string;
+    /** Opens the state to scan (panel, popup, modal) once the page is ready. */
+    prepare?: (page: Page) => Promise<void>;
   },
 ): Promise<void> {
   await page.goto(opts.path);
   await waitForReady(page, opts.ready);
+  await opts.prepare?.(page);
 
   // Confirm the look/theme actually took effect on <html> before axe reads
   // computed styles — otherwise contrast findings would be for the wrong palette.
@@ -330,6 +333,97 @@ test.describe("axe-core detail-route scan — zero blocking violations (Story 32
           });
         }
       }
+    }
+  }
+});
+
+// Story 40.8 — surfaces that only exist after an interaction: the advanced
+// filter panel with the definition picker, and the Migrate modal.
+test.describe("axe-core open-state scan — filters and migrate modal (Story 40.8)", () => {
+  const deploymentIds: string[] = [];
+  let instanceId = "";
+
+  test.beforeAll(async () => {
+    const xml = readFileSync(resolve(__dirname, "../fixtures/loan-approval.bpmn20.xml"));
+    // Two deployments → the instance's definition has another version to offer.
+    for (let i = 0; i < 2; i++) {
+      const form = new FormData();
+      form.append(
+        "deployment",
+        new Blob([xml], { type: "application/xml" }),
+        "axe-a11y-migrate.bpmn20.xml",
+      );
+      const res = await fetch(`${FLOWABLE_BASE}/repository/deployments`, {
+        method: "POST",
+        headers: { Authorization: SEED_AUTH },
+        body: form,
+      });
+      if (!res.ok) throw new Error(`BPMN seed failed: ${res.status} ${await res.text()}`);
+      deploymentIds.push(((await res.json()) as { id: string }).id);
+    }
+    const started = await fetch(`${FLOWABLE_BASE}/runtime/process-instances`, {
+      method: "POST",
+      headers: { Authorization: SEED_AUTH, "Content-Type": "application/json" },
+      body: JSON.stringify({ processDefinitionKey: "loanApproval" }),
+    });
+    if (!started.ok) throw new Error(`Start failed: ${started.status} ${await started.text()}`);
+    instanceId = ((await started.json()) as { id: string }).id;
+  });
+
+  test.afterAll(async () => {
+    for (const id of deploymentIds) {
+      await fetch(`${FLOWABLE_BASE}/repository/deployments/${id}?cascade=true`, {
+        method: "DELETE",
+        headers: { Authorization: SEED_AUTH },
+      });
+    }
+  });
+
+  for (const look of LOOKS) {
+    for (const theme of THEMES) {
+      test(`axe — Advanced filters open [${look}/${theme}]`, async ({ page }) => {
+        await seedLookTheme(page, look, theme);
+        await scanCell(page, {
+          label: "Advanced filters open",
+          path: "/instances",
+          ready: "[data-testid='filters-toggle']",
+          look,
+          theme,
+          mode: "open-state",
+          prepare: async (p) => {
+            await p.getByTestId("filters-toggle").click();
+            await p.getByTestId("advanced-toggle").click();
+            // An invalid variable row puts the issue list and row hint on screen.
+            await p.getByTestId("add-variable").click();
+            await p.getByTestId("variable-name").fill("amount");
+            await expect(p.getByTestId("filter-issues")).toBeVisible();
+            await p.getByTestId("definition-selector").click();
+            await expect(p.getByTestId("definition-option-key").first()).toBeVisible();
+          },
+        });
+      });
+
+      test(`axe — Migrate modal [${look}/${theme}]`, async ({ page }) => {
+        await seedLookTheme(page, look, theme);
+        await scanCell(page, {
+          label: "Migrate modal",
+          path: `/instances/${instanceId}`,
+          ready: "[data-testid='migrate-instance']",
+          // The diagram behind the modal is out-of-tree (AC #8).
+          excludeCanvas: true,
+          look,
+          theme,
+          mode: "open-state",
+          prepare: async (p) => {
+            await p.getByTestId("migrate-instance").click();
+            const modal = p.getByTestId("migrate-instance-modal");
+            await expect(modal.getByTestId("migrate-target")).toBeVisible();
+            // The newest version has no newer target: choose one so the table renders.
+            await modal.getByTestId("migrate-target").selectOption({ index: 1 });
+            await expect(modal.getByTestId("migrate-mapping-table")).toBeVisible();
+          },
+        });
+      });
     }
   }
 });

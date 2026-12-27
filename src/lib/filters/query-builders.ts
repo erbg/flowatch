@@ -27,6 +27,7 @@ import {
   localDateTimeToIso,
   type QueryTarget,
   type QueryVariable,
+  scopesForTarget,
   toQueryVariable,
   type VariableCondition,
 } from "./variables";
@@ -283,13 +284,24 @@ const TARGET_LABEL: Record<QueryTarget, string> = {
 // A failed version check is not a version gap: say so, with the error verbatim.
 const uncheckedMessage = (error: string) => `The engine version could not be checked: ${error}`;
 
+// No version and no error yet: the check is still running (a failed or
+// version-less check always sets detectionError).
+const CHECKING_VERSION = "The engine version is still being checked";
+const isVersionCheckPending = (caps: EngineCapabilities) =>
+  caps.version === null && caps.detectionError === null;
+
+/** Engine-version note of the filter panels. */
+export const engineNote = (caps: EngineCapabilities) =>
+  isVersionCheckPending(caps)
+    ? "Checking the engine version…"
+    : `Engine ${caps.version ?? "version unknown"}`;
+
 const capMessage = (label: string, cap: CapabilityFlag, caps: EngineCapabilities) => {
+  if (isVersionCheckPending(caps)) return `${label} is unavailable. ${CHECKING_VERSION}.`;
   if (caps.detectionError !== null) {
     return `${label} is unavailable. ${uncheckedMessage(caps.detectionError)}`;
   }
-  return `${label} requires Flowable ${CAPABILITY_MIN_VERSION[cap]} or newer (connected engine: ${
-    caps.version ?? "unknown version"
-  }).`;
+  return `${label} requires Flowable ${CAPABILITY_MIN_VERSION[cap]} or newer (connected engine: ${caps.version}).`;
 };
 
 function applyText(
@@ -374,7 +386,10 @@ function applyVariables(
   const taskVars: QueryVariable[] = [];
   conditions.forEach((c, i) => {
     // A completely untouched row is an unfinished UI row, not a filter.
-    if (!isVariableConditionTouched(c)) return;
+    // A task-scoped row on a process query is wrong even while empty: the row
+    // shows that error, so it must block Apply and be announced too.
+    const wrongScope = !scopesForTarget(target).includes(c.scope);
+    if (!isVariableConditionTouched(c) && !wrongScope) return;
     const r = toQueryVariable(c, target);
     if (!r.ok) {
       issues.push({ field: `variables.${c.id}`, message: `Variable #${i + 1}: ${r.error}` });
@@ -504,6 +519,7 @@ export function sortUnavailableReason(
   if (!opt.props[target]) return `Not sortable for ${TARGET_LABEL[target]}`;
   const cap = opt.caps?.[target];
   if (cap && !caps[cap]) {
+    if (isVersionCheckPending(caps)) return CHECKING_VERSION;
     return caps.detectionError !== null
       ? uncheckedMessage(caps.detectionError)
       : `Requires Flowable ${CAPABILITY_MIN_VERSION[cap]}+`;

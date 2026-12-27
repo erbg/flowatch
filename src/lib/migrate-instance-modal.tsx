@@ -217,7 +217,8 @@ function MigrateInstanceDialog({
     [instance.id],
   );
   const [targetId, setTargetId] = React.useState("");
-  const [mapping, setMapping] = React.useState<Record<string, string>>({});
+  // Only the operator's choices are state; defaults are derived on render.
+  const [overrides, setOverrides] = React.useState<Record<string, string>>({});
   const [error, setError] = React.useState<Error | null>(null);
   const [busy, setBusy] = React.useState(false);
   const selectRef = React.useRef<HTMLSelectElement | null>(null);
@@ -233,15 +234,14 @@ function MigrateInstanceDialog({
     if (!targetId && newer) setTargetId(newer.id);
   }, [candidates, current, targetId]);
 
-  const target = useApi<FlowNode[] | null>(() => fetchTargetNodes(targetId), [targetId]);
+  // Tagged with its definition id: right after a target change useApi still
+  // holds the previous target's nodes.
+  const target = useApi(
+    async () => ({ id: targetId, nodes: await fetchTargetNodes(targetId) }),
+    [targetId],
+  );
   const activeIds = React.useMemo(() => active.data?.ids ?? [], [active.data]);
   const sourceName = (id: string) => active.data?.sourceNodes?.find((n) => n.id === id)?.name;
-
-  // Reset the mapping to its defaults whenever the target's nodes change.
-  React.useEffect(() => {
-    if (target.loading) return;
-    setMapping(defaultMapping(activeIds, target.data ?? null));
-  }, [target.data, target.loading, activeIds]);
 
   React.useEffect(() => {
     setTimeout(() => selectRef.current?.focus(), 0);
@@ -264,11 +264,18 @@ function MigrateInstanceDialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, closeWithFocus]);
 
-  const targetNodes = target.loading ? null : (target.data ?? null);
-  const missing = target.loading ? activeIds : unmappedActivities(activeIds, targetNodes, mapping);
-  const loading = versions.loading || active.loading || target.loading;
+  const targetLoading = target.loading || target.data?.id !== targetId;
+  const targetNodes = targetLoading ? null : (target.data?.nodes ?? null);
+  const defaults = defaultMapping(activeIds, targetNodes);
+  const mapping = Object.fromEntries(
+    activeIds.map((from) => [from, overrides[from] ?? defaults[from] ?? ""]),
+  );
+  const missing = targetLoading ? activeIds : unmappedActivities(activeIds, targetNodes, mapping);
+  const loading = versions.loading || active.loading || targetLoading;
   const canSubmit = !busy && !loading && !active.error && !!targetId && missing.length === 0;
   const targetDef = candidates.find((d) => d.id === targetId);
+  const showUnmapped = candidates.length > 0 && !loading && missing.length > 0;
+  const unmappedId = React.useId();
 
   const submit = async () => {
     if (!canSubmit || !targetDef) return;
@@ -361,6 +368,7 @@ function MigrateInstanceDialog({
                 value={targetId}
                 onChange={(e) => {
                   setTargetId(e.target.value);
+                  setOverrides({});
                   setError(null);
                 }}
                 disabled={busy}
@@ -416,7 +424,7 @@ function MigrateInstanceDialog({
                                 data-testid={`migrate-mapping-${from}`}
                                 value={mapping[from] ?? ""}
                                 onChange={(e) =>
-                                  setMapping((m) => ({ ...m, [from]: e.target.value }))
+                                  setOverrides((o) => ({ ...o, [from]: e.target.value }))
                                 }
                                 disabled={busy}
                                 style={{
@@ -444,17 +452,21 @@ function MigrateInstanceDialog({
                   </tbody>
                 </table>
               )}
-              {!loading && missing.length > 0 && (
-                <p
-                  data-testid="migrate-unmapped"
-                  style={{ margin: "8px 0 0", fontSize: 12, color: "var(--bad)" }}
-                >
-                  {missing.join(", ")} {missing.length === 1 ? "does" : "do"} not exist in the
-                  target version. Choose a target activity.
-                </p>
-              )}
             </>
           )}
+
+          <div role="status">
+            {showUnmapped && (
+              <p
+                id={unmappedId}
+                data-testid="migrate-unmapped"
+                style={{ margin: "8px 0 0", fontSize: 12, color: "var(--bad)" }}
+              >
+                {missing.join(", ")} {missing.length === 1 ? "does" : "do"} not exist in the target
+                version. Choose a target activity.
+              </p>
+            )}
+          </div>
 
           {error && (
             <div style={{ marginTop: 12 }}>
@@ -473,6 +485,7 @@ function MigrateInstanceDialog({
             data-testid="migrate-instance-submit"
             onClick={submit}
             disabled={!canSubmit}
+            aria-describedby={showUnmapped ? unmappedId : undefined}
           >
             {busy ? "Migrating…" : "Migrate"}
           </button>

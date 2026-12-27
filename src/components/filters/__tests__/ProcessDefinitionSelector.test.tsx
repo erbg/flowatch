@@ -44,6 +44,11 @@ const openPicker = async () => {
   fireEvent.click(screen.getByTestId("definition-selector"));
   await screen.findByText("alpha name — all versions");
 };
+const expectOnlyOptions = () => {
+  for (const child of screen.getByRole("listbox").children) {
+    expect(child.getAttribute("role")).toBe("option");
+  }
+};
 const type = (value: string) =>
   fireEvent.change(screen.getByTestId("definition-search"), { target: { value } });
 
@@ -93,7 +98,9 @@ describe("ProcessDefinitionSelector", () => {
     total = 900;
     await openPicker();
     type("i");
-    expect(screen.getByText("Searching…")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Searching…");
+    expect(screen.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
+    expectOnlyOptions();
     await screen.findByText("zulu name — all versions");
     expect(screen.getAllByTestId("definition-option-key").map((o) => o.textContent)).toEqual([
       "bravo name — all versionsbravo",
@@ -127,6 +134,9 @@ describe("ProcessDefinitionSelector", () => {
     await openPicker();
     type("m");
     await screen.findByText(/refine the search/);
+    expect(screen.getByRole("status").textContent).toContain("refine the search");
+    expect(screen.getByRole("listbox").hasAttribute("aria-busy")).toBe(false);
+    expectOnlyOptions();
   });
 
   it("shows the search error and restores the initial list when emptied", async () => {
@@ -134,7 +144,8 @@ describe("ProcessDefinitionSelector", () => {
     searchReply = () => new Response("boom", { status: 500 });
     await openPicker();
     type("x");
-    await waitFor(() => expect(screen.getByRole("listbox").textContent).toContain("boom"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("boom"));
+    expectOnlyOptions();
     expect(screen.queryByText("No matching definitions")).toBeNull();
     type("");
     expect(screen.getByText("alpha name — all versions")).toBeTruthy();
@@ -179,5 +190,7 @@ describe("ProcessDefinitionSelector", () => {
     await openPicker();
     type("ALPHA");
     await screen.findByText("No matching definitions (keys are case-sensitive)");
+    expect(screen.getByRole("status").textContent).toContain("No matching definitions");
+    expectOnlyOptions();
   });
 });

@@ -279,16 +279,13 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
             aria-label="Search process definitions"
             data-testid="definition-search"
           />
-          <div id={listId} role="listbox" className="adv-def-list" aria-label="Process definitions">
-            {shownError && <div className="adv-def-option mute">{shownError}</div>}
-            {loading && (
-              <div className="adv-def-option mute">{searching ? "Searching…" : "Loading…"}</div>
-            )}
-            {!shownError && !loading && options.length === 0 && (
-              <div className="adv-def-option mute">
-                No matching definitions{serverMode && " (keys are case-sensitive)"}
-              </div>
-            )}
+          <div
+            id={listId}
+            role="listbox"
+            className="adv-def-list"
+            aria-label="Process definitions"
+            aria-busy={loading || undefined}
+          >
             {options.map((o, i) => (
               // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled on the combobox input (↑/↓/Enter via aria-activedescendant)
               <div
@@ -309,13 +306,18 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
                 <span className="mono">{o.meta}</span>
               </div>
             ))}
-            {result?.truncated && (
-              <div className="adv-def-option mute">
-                Too many matches to show them all — refine the search.
-              </div>
+          </div>
+          {/* Messages stay outside the listbox (options only). Always mounted:
+              a live region added together with its text is often not announced. */}
+          <div className="adv-def-status" role="status">
+            {shownError && <div>{shownError}</div>}
+            {loading && <div>{searching ? "Searching…" : "Loading…"}</div>}
+            {!shownError && !loading && options.length === 0 && (
+              <div>No matching definitions{serverMode && " (keys are case-sensitive)"}</div>
             )}
+            {result?.truncated && <div>Too many matches to show them all — refine the search.</div>}
             {!serverMode && defs !== null && total > defs.length && (
-              <div className="adv-def-option mute">
+              <div>
                 Showing the first {defs.length} of {total} definitions — type to search them all.
               </div>
             )}

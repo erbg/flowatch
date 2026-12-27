@@ -47,6 +47,10 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
   const scopes = scopesForTarget(target);
   const scopeUnsupported = !scopes.includes(c.scope);
   const dateEquality = c.type === "date" && (c.operator === "equals" || c.operator === "notEquals");
+  // No live region here: the panel announces the same messages once typing stops.
+  const errorId = error || scopeUnsupported ? `${id}-error` : undefined;
+  const valueDescribedBy =
+    [dateEquality ? `${id}-date-hint` : null, errorId].filter(Boolean).join(" ") || undefined;
 
   const setType = (type: VariableType) => {
     const ops = operatorsForType(type);
@@ -95,6 +99,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
           autoComplete="off"
           spellCheck={false}
           aria-invalid={!!error || undefined}
+          aria-describedby={errorId}
           data-testid="variable-name"
         />
       </div>
@@ -142,6 +147,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
             className="select"
             value={c.value === "false" ? "false" : "true"}
             onChange={(e) => onChange({ ...c, value: e.target.value })}
+            aria-describedby={errorId}
             data-testid="variable-value"
           >
             <option value="true">true</option>
@@ -165,7 +171,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
             autoComplete="off"
             spellCheck={false}
             aria-invalid={!!error || undefined}
-            aria-describedby={dateEquality ? `${id}-date-hint` : undefined}
+            aria-describedby={valueDescribedBy}
             data-testid="variable-value"
           />
         )}
@@ -189,8 +195,8 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
       </button>
       {(error || scopeUnsupported) && (
         <span
+          id={errorId}
           className="adv-hint"
-          role="alert"
           style={{ gridColumn: "1 / -1", color: "var(--bad-fg)" }}
         >
           {error ?? "Task-variable conditions are only available on the Tasks page."}

@@ -126,6 +126,8 @@ function ProcessInstanceDetailRoute() {
   // Bumped after a migration: remounts the diagram and every tab panel so
   // they refetch against the new definition version.
   const [revision, setRevision] = React.useState(0);
+  // The remount destroys the Migrate button, so focus moves to the tab it sits on.
+  const runtimeTabRef = React.useRef<HTMLButtonElement>(null);
 
   const setTab = (next: InstanceDetailTab) => {
     navigate({
@@ -147,6 +149,7 @@ function ProcessInstanceDetailRoute() {
       <PageHead title={id} subtitle="Process instance" />
       <div className="seg-row" data-testid="instance-detail-tabs" style={{ padding: "0 0 16px 0" }}>
         <button
+          ref={runtimeTabRef}
           type="button"
           className="seg-btn"
           data-on={tab === "runtime" ? "1" : "0"}
@@ -206,7 +209,13 @@ function ProcessInstanceDetailRoute() {
         </div>
         {tab === "runtime" && (
           <div data-testid="instance-tabpanel-runtime">
-            <InstanceRuntimePanel instanceId={id} onMigrated={() => setRevision((r) => r + 1)} />
+            <InstanceRuntimePanel
+              instanceId={id}
+              onMigrated={() => {
+                setRevision((r) => r + 1);
+                runtimeTabRef.current?.focus();
+              }}
+            />
           </div>
         )}
         {tab === "history" && (

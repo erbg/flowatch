@@ -100,6 +100,22 @@ describe("<InstanceFilterPanel>", () => {
     expect(reload).toHaveBeenCalledTimes(3);
   });
 
+  it("says the engine version is being checked, and unknown only after a failed check", async () => {
+    const pending = capabilitiesFor(null);
+    const { rerender } = render(<InstanceFilterPanel caps={pending} total={0} reload={vi.fn()} />);
+    await openPanel();
+    expect(screen.getByText(/Checking the engine version/)).toBeTruthy();
+    expect(screen.queryByText(/version unknown/)).toBeNull();
+    rerender(
+      <InstanceFilterPanel
+        caps={{ ...pending, detectionError: "HTTP 503" }}
+        total={0}
+        reload={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/version unknown/)).toBeTruthy();
+  });
+
   it("End date is disabled with a hint for running instances", async () => {
     render(<InstanceFilterPanel caps={CAPS_72} total={0} reload={vi.fn()} />);
     await openPanel();

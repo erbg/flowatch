@@ -53,3 +53,39 @@ describe("VariableFilterRow date hint", () => {
     expect(screen.getByTestId("variable-value").hasAttribute("aria-describedby")).toBe(false);
   });
 });
+
+describe("VariableFilterRow error hint", () => {
+  const withError = (error: string | null) =>
+    render(
+      <VariableFilterRow
+        index={0}
+        condition={{
+          id: "a",
+          scope: "process",
+          name: "due",
+          operator: "equals",
+          type: "date",
+          value: "x",
+        }}
+        target="runtime-process"
+        onChange={() => {}}
+        onRemove={() => {}}
+        error={error}
+      />,
+    );
+
+  it("is not an alert and describes the name and value inputs", () => {
+    withError("Value is required");
+    expect(screen.queryByRole("alert")).toBeNull();
+    const hint = screen.getByText("Value is required");
+    const ids = (testId: string) =>
+      screen.getByTestId(testId).getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(ids("variable-name")).toEqual([hint.id]);
+    expect(ids("variable-value")).toEqual([screen.getByText(/exact timestamp/).id, hint.id]);
+  });
+
+  it("leaves the name input undescribed without an error", () => {
+    withError(null);
+    expect(screen.getByTestId("variable-name").hasAttribute("aria-describedby")).toBe(false);
+  });
+});
