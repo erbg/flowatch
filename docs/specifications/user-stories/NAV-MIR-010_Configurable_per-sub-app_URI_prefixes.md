@@ -9,7 +9,7 @@
 > **Labels**: type:user-story, state:backlog, area:nav, release:1.0.0
 
 
-As Mira (an operator running a Flowable engine with non-standard sub-app mount paths), I want to override the DMN/CMMN/App (and process) URI prefixes per connection, so that Flowatch reaches every sub-app on my deployment. Per FR-59.
+As Mira (an operator running a Flowable engine with non-standard sub-app mount paths), I want to override the DMN/CMMN/App (and process) URI prefixes per connection, so that Flowatch reaches every sub-app on my deployment. Per FR-60.
 
 **Acceptance Criteria:**
 
