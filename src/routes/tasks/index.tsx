@@ -37,7 +37,11 @@ import {
   type EngineCapabilities,
   loadEngineCapabilities,
 } from "../../lib/filters/engine-capabilities";
-import { getFilterSession, getListView } from "../../lib/filters/filter-store";
+import {
+  getFilterSession,
+  getListView,
+  subscribeFilterSessions,
+} from "../../lib/filters/filter-store";
 import {
   FilterValidationError,
   type ListSearch,
@@ -205,6 +209,12 @@ function PageChrome({ children, onRefresh, total = null, loading = false }: Page
   const { assignee, onFilterChange, reloadFirstPage } = useFilterNav();
   const caps = useEngineCapabilities();
   const username = api.config().username?.trim() ?? "";
+  // APPLIED status (not the draft): it is what the loader sends.
+  const status = React.useSyncExternalStore(
+    subscribeFilterSessions,
+    () => getFilterSession("tasks", emptyTaskFilters).applied.status,
+  );
+  const historicStatus = taskTarget(status) === "historic-task";
   return (
     <div className="page">
       <PageHead
@@ -235,6 +245,8 @@ function PageChrome({ children, onRefresh, total = null, loading = false }: Page
           className="seg-btn"
           data-on={assignee === "unassigned" ? "1" : "0"}
           onClick={() => onFilterChange("unassigned")}
+          disabled={historicStatus}
+          aria-describedby={historicStatus ? "tasks-unassigned-reason" : undefined}
         >
           Unassigned
         </button>
@@ -246,6 +258,12 @@ function PageChrome({ children, onRefresh, total = null, loading = false }: Page
         >
           All
         </button>
+        {historicStatus && (
+          <span id="tasks-unassigned-reason" className="seg-reason">
+            "Unassigned" is not available{" "}
+            {status === "all" ? "when the status is All" : "for completed tasks"}.
+          </span>
+        )}
       </div>
       <TaskFilterPanel
         caps={caps}
@@ -282,12 +300,13 @@ function useFilterNav() {
     const patch: ListSearch = { page: 1 };
     void loadEngineCapabilities().then((caps) => {
       // Reset an incompatible sort to the default — visibly, never silently.
-      if (opt && sortUnavailableReason(opt, target, caps)) {
+      const reason = opt && sortUnavailableReason(opt, target, caps);
+      if (reason) {
         patch.sort = DEFAULT_TASK_SORT;
         toast({
           kind: "warn",
           text: 'Sort reset to "Created"',
-          sub: `Sorting by ${opt.label} is not available for this status.`,
+          sub: `Cannot sort by ${opt.label}. ${reason}`,
           ttl: 5000,
         });
       }

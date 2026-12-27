@@ -13,6 +13,9 @@
  *   - page/size/sort/order live in the URL; filter values live only in the
  *     in-memory filter session (never URL / history / storage).
  *   - The loader's AbortSignal cancels a superseded query.
+ *   - The Activity column is filled for the current page only: one activity
+ *     request per running row, because Flowable's historic activity endpoints
+ *     accept a single processInstanceId.
  */
 
 import { createFileRoute, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
@@ -68,13 +71,13 @@ type InstanceWide = FlowableProcessInstance & {
 const stateOf = (pi: { suspended?: boolean; ended?: boolean; endTime?: string }): string =>
   pi.endTime ? "completed" : pi.suspended ? "suspended" : pi.ended ? "ended" : "active";
 
-// One-shot ceiling for the parallel active-activities request (one bounded call
-// per page load, no per-row N+1) — fills the Activity column.
-const ACTIVE_ACTIVITIES_BATCH_SIZE = 500;
+// Activity column: max in-flight requests, and the per-instance page size.
+const ACTIVITY_CONCURRENCY = 6;
+const ACTIVITIES_PER_INSTANCE = 100;
 
 export interface InstancesLoaderData {
   instances: FlowablePage<FlowableProcessInstance>;
-  activeActivities: FlowablePage<FlowableHistoricActivity>;
+  activeActivities: FlowableHistoricActivity[];
   target: QueryTarget;
   caps: EngineCapabilities;
   page: number;
@@ -85,9 +88,47 @@ export interface InstancesLoaderData {
 }
 
 /**
+ * Unfinished activities of the given instances. Starts no new request once the
+ * signal is aborted or a request has failed; the first failure rejects.
+ */
+const fetchActiveActivities = async (
+  instanceIds: string[],
+  signal?: AbortSignal,
+): Promise<FlowableHistoricActivity[]> => {
+  const out: FlowableHistoricActivity[] = [];
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (next < instanceIds.length && !failed) {
+      signal?.throwIfAborted();
+      const processInstanceId = instanceIds[next++] as string;
+      try {
+        const page = await api.listHistoricActivities(
+          {
+            processInstanceId,
+            finished: false,
+            size: ACTIVITIES_PER_INSTANCE,
+            sort: "startTime",
+          },
+          signal,
+        );
+        out.push(...page.data);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(ACTIVITY_CONCURRENCY, instanceIds.length) }, worker),
+  );
+  return out;
+};
+
+/**
  * Exported for unit tests. Builds the engine query from the APPLIED filters
- * of the current connection/tenant session + the URL view, then runs it
- * together with the bounded active-activities fetch.
+ * of the current connection/tenant session + the URL view, runs it, then
+ * fetches the active activities of the running rows on that page.
  */
 export const loadProcessInstances = async (
   search: ListSearch = {},
@@ -110,16 +151,14 @@ export const loadProcessInstances = async (
   });
   if (!built.ok) throw new FilterValidationError(built.issues);
   const body = built.body;
-  const [instances, activeActivities] = await Promise.all([
+  const instances =
     built.target === "historic-process"
-      ? api.queryHistoricProcessInstances(body, signal)
-      : api.queryProcessInstances(body, signal),
-    api.listHistoricActivities({
-      finished: false,
-      size: ACTIVE_ACTIVITIES_BATCH_SIZE,
-      sort: "startTime",
-    }),
-  ]);
+      ? await api.queryHistoricProcessInstances(body, signal)
+      : await api.queryProcessInstances(body, signal);
+  const activeActivities = await fetchActiveActivities(
+    (instances.data as InstanceWide[]).filter((p) => !p.endTime).map((p) => p.id),
+    signal,
+  );
   return {
     instances,
     activeActivities,
@@ -213,12 +252,13 @@ function useInstancesNav() {
     const opt = INSTANCE_SORTS.find((o) => o.key === sortKey);
     const patch: ListSearch = { page: 1 };
     void loadEngineCapabilities().then((caps) => {
-      if (opt && sortUnavailableReason(opt, target, caps)) {
+      const reason = opt && sortUnavailableReason(opt, target, caps);
+      if (reason) {
         patch.sort = DEFAULT_INSTANCE_SORT;
         toast({
           kind: "warn",
           text: `Sort reset to "Start time"`,
-          sub: `Sorting by ${opt.label} is not available for this status.`,
+          sub: `Cannot sort by ${opt.label}. ${reason}`,
           ttl: 5000,
         });
       }
@@ -262,8 +302,8 @@ function ProcessInstancesRoute() {
   const instancesPage = data.instances;
   const historic = data.target === "historic-process";
   const activitiesByInstance = React.useMemo(
-    () => groupActivitiesByInstance(data.activeActivities.data),
-    [data.activeActivities.data],
+    () => groupActivitiesByInstance(data.activeActivities),
+    [data.activeActivities],
   );
   const router = useRouter();
   const navigate = useNavigate();

@@ -17,7 +17,9 @@ import {
   buildTaskQuery,
   emptyInstanceFilters,
   emptyTaskFilters,
+  INSTANCE_SORTS,
   type InstanceFilters,
+  sortUnavailableReason,
   type TaskBuildContext,
   type TaskFilters,
   unavailableTextFields,
@@ -564,5 +566,72 @@ describe("reset", () => {
     expect(ok(buildProcessInstanceQuery(filled, ctx()))).not.toEqual(
       ok(buildProcessInstanceQuery(reset, ctx())),
     );
+  });
+});
+
+describe("task *Like properties need no capability gate (6.7.2)", () => {
+  const caps = capabilitiesFor("6.7.2");
+  const filters = task({
+    name: "a%",
+    taskDefinitionKey: "b%",
+    businessKey: "c%",
+    processDefinitionKey: "d%",
+    processDefinitionName: "e%",
+    assignee: "f%",
+    owner: "g%",
+  });
+
+  it("runtime", () => {
+    expect(ok(buildTaskQuery(filters, tctx({ caps })))).toMatchObject({
+      nameLike: "a%",
+      taskDefinitionKeyLike: "b%",
+      processInstanceBusinessKeyLike: "c%",
+      processDefinitionKeyLike: "d%",
+      processDefinitionNameLike: "e%",
+      assigneeLike: "f%",
+      ownerLike: "g%",
+    });
+  });
+
+  it("historic", () => {
+    const historic = { ...filters, status: "completed" as const };
+    expect(ok(buildHistoricTaskQuery(historic, tctx({ caps })))).toMatchObject({
+      taskNameLike: "a%",
+      taskDefinitionKeyLike: "b%",
+      processBusinessKeyLike: "c%",
+      processDefinitionKeyLike: "d%",
+      processDefinitionNameLike: "e%",
+      taskAssigneeLike: "f%",
+      taskOwnerLike: "g%",
+    });
+  });
+});
+
+describe("version detection failure is not reported as a version gap", () => {
+  const caps = { ...capabilitiesFor(null), detectionError: "HTTP 503 Service Unavailable" };
+  const expectUnchecked = (message: string) => {
+    expect(message).toContain("could not be checked: HTTP 503 Service Unavailable");
+    expect(message).not.toMatch(/requires Flowable/i);
+  };
+
+  it("builder issues", () => {
+    const found = issues(
+      buildProcessInstanceQuery(inst({ processDefinitionName: "a%" }), ctx({ caps })),
+    );
+    expect(found).toHaveLength(1);
+    expectUnchecked(found[0]?.message ?? "");
+  });
+
+  it("unavailable fields", () => {
+    const reasons = Object.values(unavailableTextFields("tasks", "runtime-task", caps));
+    const gated = reasons.filter((r) => r.includes("could not be checked"));
+    expect(gated.length).toBeGreaterThan(0);
+    for (const r of reasons) expect(r).not.toMatch(/requires Flowable/i);
+  });
+
+  it("sort reason", () => {
+    const opt = INSTANCE_SORTS.find((o) => o.key === "businessKey");
+    if (!opt) throw new Error("no businessKey sort");
+    expectUnchecked(sortUnavailableReason(opt, "runtime-process", caps) ?? "");
   });
 });

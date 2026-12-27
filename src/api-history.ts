@@ -38,9 +38,10 @@ export const listHistoricInstances = (params?: QueryParams) =>
 export const getHistoricProcessInstance = (id: string) =>
   request<FlowableHistoricProcessInstance>("GET", `/history/historic-process-instances/${id}`);
 
-export const listHistoricActivities = (params?: QueryParams) =>
+export const listHistoricActivities = (params?: QueryParams, signal?: AbortSignal) =>
   request<FlowablePage<FlowableHistoricActivity>>("GET", "/history/historic-activity-instances", {
     params,
+    signal,
   });
 
 export const listHistoricVariables = (params?: QueryParams) =>

@@ -280,10 +280,17 @@ const TARGET_LABEL: Record<QueryTarget, string> = {
   "historic-task": "historic tasks",
 };
 
-const capMessage = (label: string, cap: CapabilityFlag, caps: EngineCapabilities) =>
-  `${label} requires Flowable ${CAPABILITY_MIN_VERSION[cap]} or newer (connected engine: ${
+// A failed version check is not a version gap: say so, with the error verbatim.
+const uncheckedMessage = (error: string) => `The engine version could not be checked: ${error}`;
+
+const capMessage = (label: string, cap: CapabilityFlag, caps: EngineCapabilities) => {
+  if (caps.detectionError !== null) {
+    return `${label} is unavailable. ${uncheckedMessage(caps.detectionError)}`;
+  }
+  return `${label} requires Flowable ${CAPABILITY_MIN_VERSION[cap]} or newer (connected engine: ${
     caps.version ?? "unknown version"
   }).`;
+};
 
 function applyText(
   body: Record<string, unknown>,
@@ -496,7 +503,11 @@ export function sortUnavailableReason(
 ): string | null {
   if (!opt.props[target]) return `Not sortable for ${TARGET_LABEL[target]}`;
   const cap = opt.caps?.[target];
-  if (cap && !caps[cap]) return `Requires Flowable ${CAPABILITY_MIN_VERSION[cap]}+`;
+  if (cap && !caps[cap]) {
+    return caps.detectionError !== null
+      ? uncheckedMessage(caps.detectionError)
+      : `Requires Flowable ${CAPABILITY_MIN_VERSION[cap]}+`;
+  }
   return null;
 }
 

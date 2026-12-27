@@ -332,3 +332,17 @@
     width: 100%;
   }
 }
+
+/* Quick-filter button unavailable for the applied status (Tasks page). */
+.seg-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.seg-btn:disabled:not([data-on="1"]):hover {
+  background: var(--bg);
+}
+.seg-reason {
+  align-self: center;
+  font-size: 11px;
+  color: var(--fg-mute);
+}
