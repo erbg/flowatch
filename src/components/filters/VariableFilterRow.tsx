@@ -46,6 +46,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
   const typeOps = operatorsForType(c.type);
   const scopes = scopesForTarget(target);
   const scopeUnsupported = !scopes.includes(c.scope);
+  const dateEquality = c.type === "date" && (c.operator === "equals" || c.operator === "notEquals");
 
   const setType = (type: VariableType) => {
     const ops = operatorsForType(type);
@@ -164,8 +165,16 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
             autoComplete="off"
             spellCheck={false}
             aria-invalid={!!error || undefined}
+            aria-describedby={dateEquality ? `${id}-date-hint` : undefined}
             data-testid="variable-value"
           />
+        )}
+        {dateEquality && (
+          <span id={`${id}-date-hint`} className="adv-hint">
+            {c.operator === "equals"
+              ? "Matches the exact timestamp (seconds are sent as :00). For a whole day, use ≥ that day and < the next day."
+              : "Excludes only this exact timestamp (seconds are sent as :00), not the whole day."}
+          </span>
         )}
       </div>
       <button

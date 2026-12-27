@@ -9,9 +9,11 @@
  *   - one entry per version → sets the ID filter (processDefinitionId).
  *
  * The option list is loaded once per open from GET /repository/process-
- * definitions (bounded, tenant-scoped) and narrowed locally while typing —
- * this filters the PICKER's options only; the list results are always queried
- * server-side. Keyboard: ↑/↓ move, Enter selects, Escape closes.
+ * definitions (bounded, tenant-scoped) and narrowed locally while typing.
+ * When there are more definitions than that bound, typing searches the engine
+ * instead (name OR key, merged here because Flowable has no OR between them).
+ * Either way this filters the PICKER's options only; the list results are
+ * always queried server-side. Keyboard: ↑/↓ move, Enter selects, Escape closes.
  */
 
 import React from "react";
@@ -31,6 +33,35 @@ export interface ProcessDefinitionSelectorProps {
 }
 
 const OPTION_LIMIT = 500;
+const SEARCH_DEBOUNCE_MS = 250;
+
+interface SearchResult {
+  /** Tenant + query the result belongs to; a mismatch means it is stale. */
+  request: string;
+  defs: FlowableProcessDefinition[];
+  truncated: boolean;
+  error: string | null;
+}
+
+const listParams = (tenantId: string) => ({
+  size: OPTION_LIMIT,
+  sort: "key",
+  order: "asc",
+  ...(tenantId ? { tenantId } : {}),
+});
+
+async function searchDefinitions(q: string, tenantId: string) {
+  const pattern = `%${q}%`;
+  const pages = await Promise.all([
+    api.listProcessDefinitions({ ...listParams(tenantId), nameLikeIgnoreCase: pattern }),
+    api.listProcessDefinitions({ ...listParams(tenantId), keyLike: pattern }),
+  ]);
+  const byId = new Map(pages.flatMap((p) => p.data).map((d) => [d.id, d]));
+  return {
+    defs: [...byId.values()].sort((a, b) => a.key.localeCompare(b.key)),
+    truncated: pages.some((p) => p.total > p.data.length),
+  };
+}
 
 interface Option {
   kind: "key" | "version";
@@ -86,6 +117,7 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
   const [total, setTotal] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
   const [active, setActive] = React.useState(0);
+  const [search, setSearch] = React.useState<SearchResult | null>(null);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const searchRef = React.useRef<HTMLInputElement | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
@@ -96,12 +128,7 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
     let cancelled = false;
     setError(null);
     api
-      .listProcessDefinitions({
-        size: OPTION_LIMIT,
-        sort: "key",
-        order: "asc",
-        ...(tenantId ? { tenantId } : {}),
-      })
+      .listProcessDefinitions(listParams(tenantId))
       .then((page) => {
         if (cancelled) return;
         setDefs(page.data);
@@ -125,7 +152,44 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
-  const options = React.useMemo(() => buildOptions(defs ?? [], query), [defs, query]);
+  const needle = query.trim();
+  const serverMode = total > OPTION_LIMIT && needle !== "";
+  const request = JSON.stringify([tenantId, needle]);
+  // Results of an older query or tenant are never shown (or selectable).
+  const result = serverMode && search?.request === request ? search : null;
+  const searching = serverMode && !result;
+
+  React.useEffect(() => {
+    if (!open || !serverMode) return;
+    let cancelled = false;
+    setSearch(null);
+    const timer = setTimeout(() => {
+      searchDefinitions(needle, tenantId)
+        .then((found) => {
+          if (cancelled) return;
+          setSearch({ request, ...found, error: null });
+          setActive(0);
+        })
+        .catch((e: Error) => {
+          if (cancelled) return;
+          const message = e.message || "Failed to search definitions";
+          setSearch({ request, defs: [], truncated: false, error: message });
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, serverMode, needle, tenantId, request]);
+
+  // Server results are already filtered by the engine: no client-side needle.
+  const options = React.useMemo(
+    () => (serverMode ? buildOptions(result?.defs ?? [], "") : buildOptions(defs ?? [], query)),
+    [serverMode, result, defs, query],
+  );
+  // A failed list load says nothing about a search that is running or done.
+  const shownError = serverMode ? result?.error : error;
+  const loading = !shownError && (defs === null || searching);
 
   const select = (o: Option) => {
     onChange(o.kind === "key" ? { key: o.key, id: "" } : { key: "", id: o.id });
@@ -216,10 +280,14 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
             data-testid="definition-search"
           />
           <div id={listId} role="listbox" className="adv-def-list" aria-label="Process definitions">
-            {error && <div className="adv-def-option mute">{error}</div>}
-            {!error && defs === null && <div className="adv-def-option mute">Loading…</div>}
-            {!error && defs !== null && options.length === 0 && (
-              <div className="adv-def-option mute">No matching definitions</div>
+            {shownError && <div className="adv-def-option mute">{shownError}</div>}
+            {loading && (
+              <div className="adv-def-option mute">{searching ? "Searching…" : "Loading…"}</div>
+            )}
+            {!shownError && !loading && options.length === 0 && (
+              <div className="adv-def-option mute">
+                No matching definitions{serverMode && " (keys are case-sensitive)"}
+              </div>
             )}
             {options.map((o, i) => (
               // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection is handled on the combobox input (↑/↓/Enter via aria-activedescendant)
@@ -241,10 +309,14 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
                 <span className="mono">{o.meta}</span>
               </div>
             ))}
-            {defs !== null && total > defs.length && (
+            {result?.truncated && (
               <div className="adv-def-option mute">
-                Showing the first {defs.length} of {total} definitions — narrow by key in Advanced
-                filters.
+                Too many matches to show them all — refine the search.
+              </div>
+            )}
+            {!serverMode && defs !== null && total > defs.length && (
+              <div className="adv-def-option mute">
+                Showing the first {defs.length} of {total} definitions — type to search them all.
               </div>
             )}
           </div>

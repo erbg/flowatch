@@ -14,6 +14,9 @@
  * a property the engine does not know is SILENTLY IGNORED — the filter would
  * look applied but match everything. That is why unsupported filters are
  * blocked client-side (with a visible reason) instead of being sent.
+ *
+ * Task `*Like` properties (runtime and historic) are applied by every version
+ * from 6.7.2 to 7.2.0, so they carry no capability flag.
  */
 
 import { api } from "../../api";
@@ -49,6 +52,8 @@ export function versionAtLeast(v: EngineVersion | null, min: [number, number, nu
 export interface EngineCapabilities {
   /** Raw engine version string, or null when it could not be determined. */
   version: string | null;
+  /** Why version detection failed (engine unreachable, 401/403, 5xx), else null. */
+  detectionError: string | null;
   /** `taskId` on POST /query/tasks (TaskQueryRequest) — Flowable ≥ 7.0.1. */
   runtimeTaskIdFilter: boolean;
   /**
@@ -63,7 +68,7 @@ export interface EngineCapabilities {
   runtimeTaskSortAssigneeOwner: boolean;
 }
 
-export type CapabilityFlag = Exclude<keyof EngineCapabilities, "version">;
+export type CapabilityFlag = Exclude<keyof EngineCapabilities, "version" | "detectionError">;
 
 /** Human-readable minimum version per flag — used in "not supported" hints. */
 export const CAPABILITY_MIN_VERSION: Record<CapabilityFlag, string> = {
@@ -82,6 +87,7 @@ export function capabilitiesFor(rawVersion: string | null | undefined): EngineCa
   const v = parseEngineVersion(rawVersion);
   return {
     version: v ? v.raw : null,
+    detectionError: null,
     runtimeTaskIdFilter: versionAtLeast(v, [7, 0, 1]),
     processDefinitionLikeFilters: versionAtLeast(v, [7, 1, 0]),
     runtimeProcessSortBusinessKey: versionAtLeast(v, [7, 1, 0]),
@@ -93,25 +99,65 @@ export function capabilitiesFor(rawVersion: string | null | undefined): EngineCa
 // cached so the next list load retries.
 let cache: { key: string; promise: Promise<EngineCapabilities> } | null = null;
 
+// Last known capabilities, shared by every reader: a list load that re-checks
+// the version also updates the filter panel (see useEngineCapabilities).
+const BASELINE = capabilitiesFor(null);
+let latest: { key: string; caps: EngineCapabilities } | null = null;
+const listeners = new Set<() => void>();
+
+export function subscribeEngineCapabilities(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
+/** Last known capabilities of the current connection (baseline until known). */
+export function latestEngineCapabilities(): EngineCapabilities {
+  return latest?.key === api.config().baseUrl ? latest.caps : BASELINE;
+}
+
+/** A 200 without a usable version (e.g. a proxy page) is a failed check too. */
+function capabilitiesFromInfo(version: unknown): EngineCapabilities {
+  const caps = capabilitiesFor(typeof version === "string" ? version : null);
+  if (caps.version !== null) return caps;
+  throw new Error(
+    version
+      ? `unrecognised engine version "${String(version)}"`
+      : "the engine response contains no version",
+  );
+}
+
 export function loadEngineCapabilities(): Promise<EngineCapabilities> {
   const key = api.config().baseUrl;
   if (cache && cache.key === key) return cache.promise;
   const promise = api
     .ping()
-    .then((info) => capabilitiesFor(info?.version))
-    .catch(() => {
-      if (cache?.key === key) cache = null;
-      return capabilitiesFor(null);
+    .then((info) => capabilitiesFromInfo(info?.version))
+    .catch((e: unknown) => {
+      const detectionError = e instanceof Error ? e.message : String(e);
+      return { ...BASELINE, detectionError };
+    })
+    .then((caps) => {
+      // A newer check supersedes this one: leave its cache and result alone.
+      if (cache === null || cache.promise === promise) {
+        if (caps.detectionError !== null) cache = null;
+        latest = { key, caps };
+        for (const l of listeners) l();
+      }
+      return caps;
     });
   cache = { key, promise };
   return promise;
 }
 
-/** Test / connection-switch hook. */
+/** Forget everything known about the engine (tests). */
 export function resetEngineCapabilitiesCache(): void {
   cache = null;
+  latest = null;
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("conn:config-changed", resetEngineCapabilitiesCache);
+  // Re-check on the next load. `latest` stays: it is keyed by baseUrl.
+  window.addEventListener("conn:config-changed", () => {
+    cache = null;
+  });
 }

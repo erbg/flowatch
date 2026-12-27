@@ -49,7 +49,7 @@ describe("styles split parity (Story 17.1, ADR-005 / Pattern P-007)", () => {
     expect(componentsImport).toBeGreaterThan(tokensImport);
   });
 
-  it("combined class-hook selector count matches the pre-17.1 baseline (58 after comment-strip)", () => {
+  it("combined class-hook selector count matches the pre-17.1 baseline (58) + Story 40.7 (2)", () => {
     // Pre-17.1 monolith totals (verified at spec-execution time):
     //   - `grep -cE ...` LINE count: 57 (the figure cited in story 17.1 AC-6 / spec author's baseline).
     //   - `grep -oE ... | wc -l` MATCH count: 59 (some lines carry multiple hits, e.g. `.tbl th, .tbl td`).
@@ -58,10 +58,11 @@ describe("styles split parity (Story 17.1, ADR-005 / Pattern P-007)", () => {
     // This test asserts the comment-stripped MATCH count — semantically the "actual class-hook selector references"
     // unaffected by docstring class lists in components.css. A drift here means a rule was renamed or dropped.
     // Breakdown (each must remain stable):
-    //   .badge × 7, .btn × 13, .ep-chip × 3, .kpi × 10, .panel × 5, .seg-btn × 3, .tbl × 17 → 58 total.
+    //   .badge × 7, .btn × 13, .ep-chip × 3, .kpi × 10, .panel × 5, .seg-btn × 5, .tbl × 17 → 60 total.
+    // Story 40.7 added the two `.seg-btn:disabled` rules in filters.css (58 → 60).
     const all = `${stripCssComments(tokens)}\n${stripCssComments(components)}\n${stripCssComments(filters)}\n${stripCssComments(index)}`;
     const hits = all.match(/\.(btn|tbl|badge|kpi|panel|ep-chip|seg-btn)\b/g) ?? [];
-    expect(hits.length).toBe(58);
+    expect(hits.length).toBe(60);
   });
 
   it("index.css imports exactly tokens + components + filters (NFR-21 split) — no fourth file", () => {

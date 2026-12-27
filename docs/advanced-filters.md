@@ -39,6 +39,16 @@ header, tenant handling and the API Inspector apply unchanged.
   integer/long/double, a boolean for boolean, an ISO-8601 string for date).
 - **Wildcards.** A `%` in a text field switches to the matching `…Like` property where Flowable has one.
 - **Dates.** Date inputs are local time and sent as UTC ISO-8601.
+- **Date equality.** `equals` / `notEquals` on a `date` variable compare the exact timestamp
+  (seconds are sent as `:00`), and the panel says so. To match a whole day, use `≥` that day
+  and `<` the next day. `notEquals` excludes only that timestamp, not the whole day.
+- **Unassigned.** While the applied Tasks status is Completed or All, the "Unassigned" quick
+  filter is disabled with a reason. A link that already carries `?assignee=unassigned` shows the
+  blocking issue instead.
+- **Version check failure.** If `/management/engine` cannot be read (network, 401/403, 5xx) or returns no usable version,
+  version-dependent filters stay disabled and the message reports that the version could not be
+  checked, with the underlying error. It does not claim a minimum version. The next list load
+  retries and updates the filter panel too.
 - **Tenant.** An explicit Tenant ID filter wins. Otherwise the connection's tenant is sent;
   if neither is set, the property is omitted.
 - **Persistence.** `page`/`size`/`sort`/`order` live in the URL and in a remembered in-memory
@@ -56,6 +66,7 @@ conservative 6.7 feature set.
 | ------- | :---: | :---: | :---: | :---: |
 | Instance ID, business key (+Like), definition id/key, name (+Like), startedBy, tenant, start dates, status | ✅ | ✅ | ✅ | ✅ |
 | End dates (historic only) | ✅ | ✅ | ✅ | ✅ |
+| Task `*Like` wildcards (task name, task definition key, business key, definition key/name, assignee, owner), runtime + historic | ✅ | ✅ | ✅ | ✅ |
 | Process variables (runtime + historic) | ✅ | ✅ | ✅ | ✅ |
 | Definition **key/name wildcards** on process instances (`processDefinitionKeyLike`, `processDefinitionNameLike`) | ❌ | ❌ | ❌ | ✅ |
 | Runtime instance sort by `businessKey` | ❌ | ❌ | ❌ | ✅ |
@@ -124,8 +135,12 @@ On a 6.7.x engine, filtering open tasks by Task ID sends **no request**. Instead
 - `long` values beyond ±2^53 lose precision (JSON number in the browser) and are rejected.
 - Empty-string variable values are not supported; a value is always required.
 - End-date filters only work on historic queries (Completed / All).
-- The definition selector loads up to 500 process definitions (per tenant).
-- The "current activity" column on running instances uses one bounded query
-  (`/history/historic-activity-instances`, 500 unfinished activities) and may be incomplete for very large backlogs.
+- The definition selector loads up to 500 process definitions (per tenant). Above that, typing
+  searches the engine by name (case-insensitive) or key (case-sensitive), not by ID, with at most
+  500 results for each of the two. In that mode `_` and `%` in the typed text act as SQL `LIKE`
+  wildcards (any one character, any text), so `order_v1` can also list `orderXv1`.
+- The "current activity" column sends one `/history/historic-activity-instances` request per
+  running row of the current page (at most 100 activities each), because Flowable accepts a single
+  `processInstanceId`. On large pages these calls fill the API Inspector log (60 entries).
 - Completed tasks have no runtime detail page; clicking one opens its process instance instead.
 - Filters are deliberately lost on a full page reload, because they are kept in memory only.
