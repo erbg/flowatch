@@ -5,7 +5,7 @@
  * server-side search above. Pattern P-009: the engine is mocked at window.fetch.
  */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../../api";
 import { ProcessDefinitionSelector } from "../ProcessDefinitionSelector";
@@ -19,7 +19,7 @@ const def = (key: string, version = 1) => ({
 
 let total = 2;
 let searchReply: (url: URL) => Response | Promise<Response>;
-let listReply: () => Response;
+let listReply: () => Response | Promise<Response>;
 let fetchMock: ReturnType<typeof vi.fn>;
 const onChange = vi.fn();
 
@@ -32,7 +32,11 @@ const urls = () => fetchMock.mock.calls.map(([u]) => new URL(String(u)));
 const searches = () =>
   urls().filter((u) => u.searchParams.has("nameLikeIgnoreCase") || u.searchParams.has("keyLike"));
 
-const openPicker = async () => {
+const announcer = () => screen.getByTestId("definition-announcer");
+/** The visible messages; the announcer repeats the same text. */
+const status = () => within(screen.getByTestId("definition-status"));
+
+const renderPicker = () =>
   render(
     <ProcessDefinitionSelector
       id="d"
@@ -41,8 +45,15 @@ const openPicker = async () => {
       tenantId="acme"
     />,
   );
+const openPicker = async () => {
+  renderPicker();
   fireEvent.click(screen.getByTestId("definition-selector"));
   await screen.findByText("alpha name — all versions");
+};
+const expectOnlyOptions = () => {
+  for (const child of screen.getByRole("listbox").children) {
+    expect(child.getAttribute("role")).toBe("option");
+  }
 };
 const type = (value: string) =>
   fireEvent.change(screen.getByTestId("definition-search"), { target: { value } });
@@ -93,7 +104,9 @@ describe("ProcessDefinitionSelector", () => {
     total = 900;
     await openPicker();
     type("i");
-    expect(screen.getByText("Searching…")).toBeTruthy();
+    expect(announcer().textContent).toBe("Searching…");
+    expect(screen.getByRole("listbox").getAttribute("aria-busy")).toBe("true");
+    expectOnlyOptions();
     await screen.findByText("zulu name — all versions");
     expect(screen.getAllByTestId("definition-option-key").map((o) => o.textContent)).toEqual([
       "bravo name — all versionsbravo",
@@ -126,7 +139,10 @@ describe("ProcessDefinitionSelector", () => {
     searchReply = () => json({ data: [def("mike")], total: 700 });
     await openPicker();
     type("m");
-    await screen.findByText(/refine the search/);
+    await status().findByText(/refine the search/);
+    expect(announcer().textContent).toContain("refine the search");
+    expect(screen.getByRole("listbox").hasAttribute("aria-busy")).toBe(false);
+    expectOnlyOptions();
   });
 
   it("shows the search error and restores the initial list when emptied", async () => {
@@ -134,11 +150,12 @@ describe("ProcessDefinitionSelector", () => {
     searchReply = () => new Response("boom", { status: 500 });
     await openPicker();
     type("x");
-    await waitFor(() => expect(screen.getByRole("listbox").textContent).toContain("boom"));
-    expect(screen.queryByText("No matching definitions")).toBeNull();
+    await waitFor(() => expect(announcer().textContent).toContain("boom"));
+    expectOnlyOptions();
+    expect(status().queryByText("No matching definitions")).toBeNull();
     type("");
     expect(screen.getByText("alpha name — all versions")).toBeTruthy();
-    expect(screen.getByText(/type to search them all/)).toBeTruthy();
+    expect(status().getByText(/type to search them all/)).toBeTruthy();
   });
 
   it("drops an older search that resolves after a newer one", async () => {
@@ -167,10 +184,10 @@ describe("ProcessDefinitionSelector", () => {
     fireEvent.keyDown(screen.getByTestId("definition-search"), { key: "Escape" });
     listReply = () => new Response("reload failed", { status: 500 });
     fireEvent.click(screen.getByTestId("definition-selector"));
-    await screen.findByText("reload failed");
+    await status().findByText("reload failed");
     type("i");
     await screen.findByText("zulu name — all versions");
-    expect(screen.queryByText("reload failed")).toBeNull();
+    expect(status().queryByText("reload failed")).toBeNull();
   });
 
   it("says that keys are case-sensitive when a server search finds nothing", async () => {
@@ -178,6 +195,44 @@ describe("ProcessDefinitionSelector", () => {
     searchReply = () => json({ data: [], total: 0 });
     await openPicker();
     type("ALPHA");
-    await screen.findByText("No matching definitions (keys are case-sensitive)");
+    await status().findByText("No matching definitions (keys are case-sensitive)");
+    expect(announcer().textContent).toContain("No matching definitions");
+    expectOnlyOptions();
+  });
+
+  it("announces from a region that is mounted before the popup opens", async () => {
+    total = 900;
+    let reply: (r: Response) => void = () => {};
+    listReply = () => new Promise<Response>((r) => (reply = r));
+    renderPicker();
+    const region = announcer();
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+
+    fireEvent.click(screen.getByTestId("definition-selector"));
+    expect(announcer()).toBe(region);
+    expect(region.textContent).toBe("Loading…");
+    expect(status().getByText("Loading…")).toBeTruthy();
+    // One live region only: the visible copy must not be announced as well.
+    expect(screen.getAllByRole("status")).toEqual([region]);
+    expectOnlyOptions();
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    reply(json({ data: [def("alpha")], total }));
+    await screen.findByText("alpha name — all versions");
+    expect(region.textContent).toContain("Showing the first 1 of 900");
+    expectOnlyOptions();
+
+    fireEvent.keyDown(screen.getByTestId("definition-search"), { key: "Escape" });
+    expect(region.textContent).toBe("");
+  });
+
+  it("keeps a failed initial load out of the listbox", async () => {
+    listReply = () => new Response("list failed", { status: 500 });
+    renderPicker();
+    fireEvent.click(screen.getByTestId("definition-selector"));
+    await status().findByText("list failed");
+    expect(announcer().textContent).toBe("list failed");
+    expectOnlyOptions();
   });
 });

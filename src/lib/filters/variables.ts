@@ -196,11 +196,12 @@ export function toQueryVariable(
   c: VariableCondition,
   target: QueryTarget,
 ): { ok: true; variable: QueryVariable } | { ok: false; error: string } {
-  const name = c.name.trim();
-  if (!name) return { ok: false, error: "Variable name is required" };
+  // Scope first: naming the variable does not make a wrong scope valid.
   if (!scopesForTarget(target).includes(c.scope)) {
     return { ok: false, error: `Task-variable conditions are not supported for process instances` };
   }
+  const name = c.name.trim();
+  if (!name) return { ok: false, error: "Variable name is required" };
   if (!operatorsForType(c.type).includes(c.operator)) {
     return {
       ok: false,
