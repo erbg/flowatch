@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Split out of components.css to keep it under the NFR-21 50 KB limit. */
+/* Split out of components.css to keep it under the NFR-21 50 KB limit.
+   Also holds the rules for the PR #212 instance / task panels and the
+   migrate modal (Story 40.9). Sizes are fixed on purpose: --pad / --gap
+   would make them follow density. */
 
 /* ── Advanced server-side filters (instances / tasks lists) ────────
    Tokens only — inherits look / theme / density from <html> attributes. */
@@ -244,6 +247,19 @@
 .adv-actions .mute {
   font-size: 11.5px;
 }
+.adv-actions .adv-note {
+  margin-left: auto;
+}
+.adv-section-title .mute {
+  font-weight: 400;
+}
+.adv-var-remove {
+  margin-bottom: 2px;
+}
+.adv-var-error {
+  grid-column: 1 / -1;
+  color: var(--bad-fg);
+}
 .adv-def {
   position: relative;
 }
@@ -256,6 +272,14 @@
   cursor: pointer;
   overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.adv-def-row {
+  display: flex;
+  gap: 4px;
+}
+.adv-def-trigger > span {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 .adv-def-pop {
@@ -302,6 +326,9 @@
 }
 .adv-def-option[data-kind="key"] {
   font-weight: 500;
+}
+.adv-def-option[data-kind="version"] {
+  padding-left: 20px;
 }
 .adv-def-option .mono {
   font-family: var(--font-mono);
@@ -361,4 +388,76 @@
   align-self: center;
   font-size: 11px;
   color: var(--fg-mute);
+}
+
+/* ── Instance / task detail panels (PR #212) ───────────────────── */
+.stacked-panel {
+  margin-top: 18px;
+}
+.hd-gap {
+  margin-left: 8px;
+}
+.hd-endpoint {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--fg-mute);
+}
+.cap-note {
+  font-size: 11px;
+  padding: 8px 0;
+  text-align: center;
+}
+/* Secondary line in a table cell. Two classes: it must beat `.tbl .mono`. */
+.mono.cell-sub {
+  font-size: 11px;
+}
+.job-row[data-busy="1"] {
+  opacity: 0.6;
+}
+.job-exception {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+tr[data-stacktrace-row-for] > td.job-stack-cell {
+  padding: 0;
+}
+
+/* ── Migrate instance modal (PR #212) ──────────────────────────── */
+.modal.modal-migrate {
+  width: 600px;
+}
+.modal-close-end {
+  margin-left: auto;
+}
+.fs-12 {
+  font-size: 12px;
+}
+.migrate-intro {
+  margin: 0 0 12px;
+  font-size: 12px;
+}
+.migrate-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.migrate-target {
+  width: 100%;
+  margin-bottom: 14px;
+}
+.migrate-subhd {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.migrate-map {
+  width: 100%;
+}
+.migrate-map[data-invalid="1"] {
+  border-color: var(--bad);
+}
+.migrate-unmapped {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--bad);
 }

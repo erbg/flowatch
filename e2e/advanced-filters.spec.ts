@@ -126,6 +126,18 @@ test.describe("advanced server-side filters", () => {
     }
   });
 
+  // Story 40.9: must beat the `.adv-def-option` padding shorthand.
+  test("definition picker indents version options", async ({ page }) => {
+    await page.goto("/instances");
+    await page.getByTestId("filters-toggle").click();
+    await page.getByTestId("advanced-toggle").click();
+    await page.getByTestId("definition-selector").click();
+    await expect(page.getByTestId("definition-option-version").first()).toHaveCSS(
+      "padding-left",
+      "20px",
+    );
+  });
+
   test("instances: business key is sent to the engine and narrows the rows", async ({ page }) => {
     await page.goto("/instances");
     await page.getByTestId("filters-toggle").click();

@@ -187,20 +187,15 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
       </div>
       <button
         type="button"
-        className="icon-btn"
+        className="icon-btn adv-var-remove"
         onClick={onRemove}
         aria-label={`Remove variable condition ${index + 1}${c.name ? ` (${c.name})` : ""}`}
         data-testid="variable-remove"
-        style={{ marginBottom: 2 }}
       >
         <Icon name="x" size={13} />
       </button>
       {(error || scopeUnsupported) && (
-        <span
-          id={errorId}
-          className="adv-hint"
-          style={{ gridColumn: "1 / -1", color: "var(--bad-fg)" }}
-        >
+        <span id={errorId} className="adv-hint adv-var-error">
           {error ?? "Task-variable conditions are only available on the Tasks page."}
         </span>
       )}

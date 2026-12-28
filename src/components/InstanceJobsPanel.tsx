@@ -180,34 +180,29 @@ export function InstanceJobsPanel({ instanceId }: Props) {
   };
 
   return (
-    <div className="panel" data-testid="instance-jobs-panel" style={{ marginTop: 18 }}>
+    <div className="panel stacked-panel" data-testid="instance-jobs-panel">
       <div className="panel-hd">
         <span className="panel-title">Jobs</span>
         {jobs.data && (
           <span
-            className="badge"
+            className="badge hd-gap"
             data-tone={failing > 0 ? "bad" : list.length > 0 ? "ok" : "mute"}
-            style={{ marginLeft: 8 }}
           >
             <span className="sr-only">Count: </span>
             {list.length}
           </span>
         )}
-        <span
-          className="mono mute"
-          style={{ marginLeft: "auto", fontSize: 10, color: "var(--fg-mute)" }}
-        >
+        <span className="mono mute hd-endpoint">
           GET /management/{"{jobs,timer-jobs,suspended-jobs,deadletter-jobs}"}?processInstanceId=
           {instanceId}
         </span>
         <button
           type="button"
-          className="icon-btn"
+          className="icon-btn hd-gap"
           data-testid="instance-jobs-refresh"
           onClick={jobs.reload}
           disabled={jobs.loading}
           aria-label="Refresh jobs"
-          style={{ marginLeft: 8 }}
         >
           <Icon name="refresh" size={12} />
         </button>
@@ -240,10 +235,10 @@ export function InstanceJobsPanel({ instanceId }: Props) {
                   return (
                     <React.Fragment key={key}>
                       <tr
+                        className="job-row"
                         data-testid={`instance-job-row-${j.id}`}
                         data-job-kind={j.kind}
                         data-busy={isBusy ? "1" : undefined}
-                        style={isBusy ? { opacity: 0.6 } : undefined}
                       >
                         <td>
                           <span className="badge" data-tone={KIND_TONE[j.kind]}>
@@ -266,13 +261,8 @@ export function InstanceJobsPanel({ instanceId }: Props) {
                         <td className="mono">
                           {j.exceptionMessage ? (
                             <span
-                              className="badge"
+                              className="badge job-exception"
                               data-tone="bad"
-                              style={{
-                                maxWidth: 240,
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                              }}
                               title={j.exceptionMessage}
                             >
                               <span className="sr-only">Error: </span>
@@ -300,7 +290,7 @@ export function InstanceJobsPanel({ instanceId }: Props) {
                       </tr>
                       {expanded === key && j.kind !== "suspended" && (
                         <tr data-stacktrace-row-for={j.id}>
-                          <td colSpan={7} style={{ padding: 0 }}>
+                          <td colSpan={7} className="job-stack-cell">
                             <JobStacktracePanel
                               jobId={j.id}
                               jobType={j.kind}
@@ -315,11 +305,7 @@ export function InstanceJobsPanel({ instanceId }: Props) {
               </tbody>
             </table>
             {capHit && (
-              <div
-                className="mute"
-                data-testid="instance-jobs-cap-note"
-                style={{ fontSize: 11, padding: "8px 0", textAlign: "center" }}
-              >
+              <div className="mute cap-note" data-testid="instance-jobs-cap-note">
                 Showing at most {PAGE_SIZE} jobs per kind.
               </div>
             )}
