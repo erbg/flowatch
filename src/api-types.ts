@@ -78,7 +78,10 @@ export interface RequestOpts {
    * any other network failure (status 0) and rejects with the AbortError.
    */
   signal?: AbortSignal | undefined;
-  /** Per-call API key (overrides the active connection's) — used by connection test pings. */
+  /**
+   * Per-call API key (overrides the active connection's) — used by connection test pings.
+   * Not origin-gated: the caller must build the target from the connection that owns the key.
+   */
   apiKey?: string | undefined;
 }
 

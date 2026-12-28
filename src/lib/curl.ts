@@ -30,6 +30,16 @@ function shellEscapeSingle(s: string): string {
   return s.replace(/'/g, "'\\''");
 }
 
+// The origin gate on the API key reads the URL the WHATWG way (`\` counts as
+// `/`), curl does not: emit the parsed form so both agree on the host.
+function normalizeUrl(url: string): string {
+  try {
+    return new URL(url, window.location.href).href;
+  } catch {
+    return url;
+  }
+}
+
 // Multipart uploads are identified by (a) the exact deploy path (not just
 // a suffix — `runRaw("POST", "/foo/repository/deployments", ...)` should
 // NOT be hidden) AND (b) the absence of `entry.body` (the funnel never
@@ -52,7 +62,7 @@ export function buildCurlCommand(entry: ApiLogEntry, cfg: FlowableConfig, apiKey
   // Nullish-coerce username/password so a partial-hydrated config doesn't
   // ship "undefined:undefined" into the clipboard (review patch).
   const creds = `'${shellEscapeSingle(`${cfg.username ?? ""}:${cfg.password ?? ""}`)}'`;
-  const url = `'${shellEscapeSingle(entry.url)}'`;
+  const url = `'${shellEscapeSingle(normalizeUrl(entry.url))}'`;
 
   // Honour the captured Accept (raw=true paths send `*/*`; reproducing as
   // `application/json` would change the response shape). Fall back to

@@ -295,8 +295,8 @@ export function getAuthStrategy(): AuthStrategy {
 // Optional API-key header, sent IN ADDITION to the Authorization header (so it
 // lives outside AuthStrategy). Live getter installed by install-auth-strategy.ts;
 // "" → no header. See lib/api-key-header.ts.
-let apiKeyProvider: () => string = () => "";
-export function setApiKeyProvider(p: () => string): void {
+let apiKeyProvider: (url: string) => string = () => "";
+export function setApiKeyProvider(p: (url: string) => string): void {
   apiKeyProvider = p;
 }
 
@@ -330,7 +330,7 @@ const multipartFetch = async (
     const headers: Record<string, string> = {};
     const authHeader = await authStrategy.authorizationHeader();
     if (authHeader !== null) headers.Authorization = authHeader;
-    const keyHeaders = apiKeyHeaders(apiKeyProvider());
+    const keyHeaders = apiKeyHeaders(apiKeyProvider(url));
     Object.assign(headers, keyHeaders);
     entry.headers = redactAuthHeader(headers, Object.keys(keyHeaders));
     const res = await fetch(url, { method: "POST", headers, body: fd });
@@ -389,7 +389,7 @@ export async function request<T = unknown>(
     };
     const authHeader = await authStrategy.authorizationHeader();
     if (authHeader !== null) headers.Authorization = authHeader;
-    const keyHeaders = apiKeyHeaders(apiKey ?? apiKeyProvider());
+    const keyHeaders = apiKeyHeaders(apiKey ?? apiKeyProvider(url));
     Object.assign(headers, keyHeaders);
     if (body) {
       headers["Content-Type"] = "application/json";

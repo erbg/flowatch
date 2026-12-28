@@ -52,8 +52,28 @@ const activeBearerToken = (): string => {
   return c?.authStrategyConfig?.kind === "bearer" ? c.authStrategyConfig.config.token : "";
 };
 
-/** Live-read the active connection's optional API key (any auth kind). */
-const activeApiKey = (): string => getActiveConnection()?.apiKey ?? "";
+/** `null` for an unparseable URL or an opaque origin, which never match. */
+const originOf = (url: string): string | null => {
+  try {
+    const { origin } = new URL(url, window.location.href);
+    return origin === "null" ? null : origin;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The active connection's API key for a request to `url` (any auth kind), or `""`
+ * when `url` is not on the origin of that connection's saved `baseUrl`. The saved
+ * value is compared, not `api.config().baseUrl`, which lags behind an edit of the
+ * active connection. Live read: a key edit applies without re-install.
+ */
+export function apiKeyForUrl(url: string): string {
+  const c = getActiveConnection();
+  if (!c?.apiKey) return "";
+  const origin = originOf(c.baseUrl);
+  return origin !== null && originOf(url) === origin ? c.apiKey : "";
+}
 
 /**
  * Read the active connection's `authStrategyConfig.kind` and install the
@@ -85,7 +105,7 @@ export function installStrategyForActiveConnection(): void {
   }
   api.setAuthStrategy(strategy);
   // The API-key header is orthogonal to the strategy: installed for every kind.
-  api.setApiKeyProvider(activeApiKey);
+  api.setApiKeyProvider(apiKeyForUrl);
 }
 
 /**
