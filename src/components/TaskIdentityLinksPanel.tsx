@@ -5,8 +5,8 @@
  * owner, candidate users and groups, participants, custom link types).
  *
  * Panel-as-sibling consumer (never extracted, Epic 12 retro R-2): owns its
- * own `useApi`, refresh affordance and count badge; single stable `taskId`
- * prop. Read-only view. Users link to /identity/users/$id and groups to
+ * own `useApi`, refresh affordance and count badge; refetches on a new
+ * `taskId` or `reloadSignal`. Read-only view. Users link to /identity/users/$id and groups to
  * /identity/groups/$id.
  *
  * Status-aware error-probe (Epic 11 retro §4.4): 404 → [] → empty state;
@@ -62,10 +62,12 @@ const linkKey = (l: FlowableIdentityLink) => `${l.type}:${l.user ? "u" : "g"}:${
 
 interface Props {
   taskId: string;
+  /** A new value refetches the links, e.g. the task object after a reload. */
+  reloadSignal?: unknown;
 }
 
-export function TaskIdentityLinksPanel({ taskId }: Props) {
-  const links = useApi(() => fetchTaskIdentityLinks(taskId), [taskId]);
+export function TaskIdentityLinksPanel({ taskId, reloadSignal }: Props) {
+  const links = useApi(() => fetchTaskIdentityLinks(taskId), [taskId, reloadSignal]);
   const list = links.data ?? [];
 
   return (

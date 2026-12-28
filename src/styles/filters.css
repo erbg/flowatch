@@ -462,3 +462,15 @@ tr[data-stacktrace-row-for] > td.job-stack-cell {
   font-size: 12px;
   color: var(--bad);
 }
+.migrate-suspended {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--warn);
+}
+.migrate-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
