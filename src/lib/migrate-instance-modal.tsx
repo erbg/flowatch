@@ -19,9 +19,15 @@
  * Flowable REST has no per-instance validate endpoint, and the engine
  * silently accepts mappings for ids that are not active. So the modal
  * validates client-side: it loads the target's BPMN XML, lists its flow
- * nodes and blocks Migrate while an active activity has no counterpart in
- * the target (neither same id nor an explicit mapping). If the target XML
- * cannot be loaded, the check is skipped and the engine decides.
+ * nodes and blocks Migrate while an active activity has no allowed target
+ * (same id or explicit mapping). Allowed targets are nodes where an instance
+ * can wait, because mapping onto a synchronous task makes the engine run it
+ * at once; see `allowedTargets` for the exceptions. A same-id target that no
+ * longer waits stays allowed, with a warning (`runsAtOnce`). If the target
+ * XML cannot be loaded, the check is skipped and the engine decides.
+ *
+ * The engine also accepts a suspended instance and a suspended target
+ * version, so those are confirmed by the operator, not blocked.
  *
  * Retryable-creation shape (modal conventions): engine failure renders an
  * in-modal ErrorBox, the chosen target and mappings are preserved.
@@ -42,23 +48,70 @@ import { useApi } from "./useApi";
 const BPMN_MODEL_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL";
 const FLOW_NODE_RE =
   /(Task|^task|Event|Gateway|SubProcess|^subProcess|^callActivity|^transaction)$/;
+const EXTENSION_NS = ["http://flowable.org/bpmn", "http://activiti.org/bpmn"];
+const WAIT_TYPES = new Set([
+  "userTask",
+  "receiveTask",
+  "intermediateCatchEvent",
+  "eventBasedGateway",
+  "callActivity",
+  "subProcess",
+  "transaction",
+  "adHocSubProcess",
+]);
 
 export interface FlowNode {
   id: string;
   name?: string | undefined;
   type: string;
+  /** The instance does not stop here: not a migration target by itself. */
+  noWait?: true;
+  /** Parallel or inclusive join: an instance can sit at it. */
+  join?: true;
+  /** Start event of an event sub-process. */
+  eventStart?: true;
 }
+
+const extension = (el: Element, name: string) =>
+  EXTENSION_NS.map((ns) => el.getAttributeNS(ns, name)).find(Boolean);
+
+const isEventSubProcess = (el: Element | null) => el?.getAttribute("triggeredByEvent") === "true";
+
+const flag = (el: Element, name: string) => extension(el, name)?.toLowerCase() === "true";
+
+const canWait = (el: Element): boolean => {
+  // Entered by its start event, never by a mapping.
+  if (isEventSubProcess(el)) return false;
+  if (WAIT_TYPES.has(el.localName)) return true;
+  if (!/(Task|^task)$/.test(el.localName)) return false;
+  const type = extension(el, "type");
+  return (
+    flag(el, "async") || flag(el, "triggerable") || type === "external-worker" || type === "case"
+  );
+};
 
 /** Flow nodes (tasks, events, gateways, sub-processes) of a BPMN XML. */
 export const parseFlowNodes = (xml: string): FlowNode[] => {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.getElementsByTagName("parsererror").length > 0) return [];
   const out: FlowNode[] = [];
-  const all = doc.getElementsByTagNameNS(BPMN_MODEL_NS, "*");
-  for (const el of Array.from(all)) {
+  const all = Array.from(doc.getElementsByTagNameNS(BPMN_MODEL_NS, "*"));
+  const incoming = new Map<string, number>();
+  for (const el of all) {
+    const to = el.localName === "sequenceFlow" ? el.getAttribute("targetRef") : null;
+    if (to) incoming.set(to, (incoming.get(to) ?? 0) + 1);
+  }
+  for (const el of all) {
     const id = el.getAttribute("id");
     if (!id || !FLOW_NODE_RE.test(el.localName)) continue;
-    out.push({ id, name: el.getAttribute("name") ?? undefined, type: el.localName });
+    const node: FlowNode = { id, name: el.getAttribute("name") ?? undefined, type: el.localName };
+    if (!canWait(el)) node.noWait = true;
+    if (/^(parallel|inclusive)Gateway$/.test(el.localName) && (incoming.get(id) ?? 0) > 1)
+      node.join = true;
+    if (el.localName === "startEvent" && isEventSubProcess(el.parentElement)) {
+      node.eventStart = true;
+    }
+    out.push(node);
   }
   return out;
 };
@@ -86,29 +139,78 @@ export const currentActivityIds = (
   return [...new Set(ids)];
 };
 
-/** Default target per active id: the same id if the target has it, else "". */
-export const defaultMapping = (
-  activeIds: string[],
-  targetNodes: FlowNode[] | null,
-): Record<string, string> => {
-  const ids = new Set((targetNodes ?? []).map((n) => n.id));
-  return Object.fromEntries(
-    activeIds.map((from) => [from, targetNodes === null || ids.has(from) ? from : ""]),
+/**
+ * Target nodes a current activity may be mapped to: wait states, plus
+ * - the same id with the same element type (any type if the source model is
+ *   unknown),
+ * - for a parallel/inclusive join, a join of the same element type,
+ * - for an event sub-process start, another event sub-process start.
+ */
+export const allowedTargets = (
+  from: string,
+  sourceNodes: FlowNode[] | null,
+  targetNodes: FlowNode[],
+): FlowNode[] => {
+  const source = sourceNodes?.find((n) => n.id === from);
+  return targetNodes.filter(
+    (n) =>
+      !n.noWait ||
+      (n.id === from && (!source || source.type === n.type)) ||
+      (!!source?.join && !!n.join && source.type === n.type) ||
+      (!!source?.eventStart && !!n.eventStart),
   );
 };
 
 /**
- * Active ids that would have no place in the target. Empty when the target
- * nodes are unknown (XML not loadable): the engine is then the judge.
+ * Active ids mapped to their own id where the current node holds the instance
+ * (a wait state or a join) and the target node does not: the engine runs it on
+ * migration. Empty when either model is unknown.
+ */
+export const runsAtOnce = (
+  activeIds: string[],
+  targetNodes: FlowNode[] | null,
+  mapping: Record<string, string>,
+  sourceNodes: FlowNode[] | null,
+): string[] =>
+  activeIds.filter((id) => {
+    const source = sourceNodes?.find((n) => n.id === id);
+    const target = targetNodes?.find((n) => n.id === id);
+    if (mapping[id] !== id || !source || !target?.noWait || source.type !== target.type) {
+      return false;
+    }
+    return !source.noWait || (!!source.join && !target.join);
+  });
+
+/** Default target per active id: the same id if it is allowed, else "". */
+export const defaultMapping = (
+  activeIds: string[],
+  targetNodes: FlowNode[] | null,
+  sourceNodes: FlowNode[] | null = null,
+): Record<string, string> =>
+  Object.fromEntries(
+    activeIds.map((from) => [
+      from,
+      targetNodes === null ||
+      allowedTargets(from, sourceNodes, targetNodes).some((n) => n.id === from)
+        ? from
+        : "",
+    ]),
+  );
+
+/**
+ * Active ids that would have no allowed place in the target. Empty when the
+ * target nodes are unknown (XML not loadable): the engine is then the judge.
  */
 export const unmappedActivities = (
   activeIds: string[],
   targetNodes: FlowNode[] | null,
   mapping: Record<string, string>,
+  sourceNodes: FlowNode[] | null = null,
 ): string[] => {
   if (targetNodes === null) return [];
-  const ids = new Set(targetNodes.map((n) => n.id));
-  return activeIds.filter((from) => !ids.has(mapping[from] ?? ""));
+  return activeIds.filter(
+    (from) => !allowedTargets(from, sourceNodes, targetNodes).some((n) => n.id === mapping[from]),
+  );
 };
 
 export const buildMigrationDocument = (
@@ -219,6 +321,7 @@ function MigrateInstanceDialog({
   const [targetId, setTargetId] = React.useState("");
   // Only the operator's choices are state; defaults are derived on render.
   const [overrides, setOverrides] = React.useState<Record<string, string>>({});
+  const [confirmed, setConfirmed] = React.useState(false);
   const [error, setError] = React.useState<Error | null>(null);
   const [busy, setBusy] = React.useState(false);
   const selectRef = React.useRef<HTMLSelectElement | null>(null);
@@ -241,7 +344,8 @@ function MigrateInstanceDialog({
     [targetId],
   );
   const activeIds = React.useMemo(() => active.data?.ids ?? [], [active.data]);
-  const sourceName = (id: string) => active.data?.sourceNodes?.find((n) => n.id === id)?.name;
+  const sourceNodes = active.data?.sourceNodes ?? null;
+  const sourceName = (id: string) => sourceNodes?.find((n) => n.id === id)?.name;
 
   React.useEffect(() => {
     setTimeout(() => selectRef.current?.focus(), 0);
@@ -266,7 +370,7 @@ function MigrateInstanceDialog({
 
   const targetLoading = target.loading || target.data?.id !== targetId;
   const targetNodes = targetLoading ? null : (target.data?.nodes ?? null);
-  const defaults = defaultMapping(activeIds, targetNodes);
+  const defaults = defaultMapping(activeIds, targetNodes, sourceNodes);
   const mapping = Object.fromEntries(
     // Own keys only: an activity may be called "constructor" or "toString".
     activeIds.map((from) => [
@@ -274,12 +378,24 @@ function MigrateInstanceDialog({
       (Object.hasOwn(overrides, from) ? overrides[from] : defaults[from]) ?? "",
     ]),
   );
-  const missing = targetLoading ? activeIds : unmappedActivities(activeIds, targetNodes, mapping);
+  const missing = targetLoading
+    ? activeIds
+    : unmappedActivities(activeIds, targetNodes, mapping, sourceNodes);
   const loading = versions.loading || active.loading || targetLoading;
-  const canSubmit = !busy && !loading && !active.error && !!targetId && missing.length === 0;
+  const immediate = loading ? [] : runsAtOnce(activeIds, targetNodes, mapping, sourceNodes);
   const targetDef = candidates.find((d) => d.id === targetId);
+  const showSuspended = candidates.length > 0 && (!!instance.suspended || !!targetDef?.suspended);
+  const unconfirmed = showSuspended && !confirmed;
+  const canSubmit =
+    !busy && !loading && !active.error && !!targetId && missing.length === 0 && !unconfirmed;
   const showUnmapped = candidates.length > 0 && !loading && missing.length > 0;
   const unmappedId = React.useId();
+  const suspendedId = React.useId();
+  const runsId = React.useId();
+  const showRuns = candidates.length > 0 && immediate.length > 0;
+  const describedBy = [showUnmapped && unmappedId, showRuns && runsId, unconfirmed && suspendedId]
+    .filter(Boolean)
+    .join(" ");
 
   const submit = async () => {
     if (!canSubmit || !targetDef) return;
@@ -368,6 +484,7 @@ function MigrateInstanceDialog({
                 onChange={(e) => {
                   setTargetId(e.target.value);
                   setOverrides({});
+                  setConfirmed(false);
                   setError(null);
                 }}
                 disabled={busy}
@@ -424,7 +541,7 @@ function MigrateInstanceDialog({
                                 data-invalid={unmapped ? "1" : undefined}
                               >
                                 <option value="">— choose a target activity —</option>
-                                {targetNodes.map((n) => (
+                                {allowedTargets(from, sourceNodes, targetNodes).map((n) => (
                                   <option key={n.id} value={n.id}>
                                     {nodeLabel(n)}
                                     {n.id === from ? " · same id" : ""}
@@ -449,11 +566,41 @@ function MigrateInstanceDialog({
           <div role="status">
             {showUnmapped && (
               <p id={unmappedId} data-testid="migrate-unmapped" className="migrate-unmapped">
-                {missing.join(", ")} {missing.length === 1 ? "does" : "do"} not exist in the target
-                version. Choose a target activity.
+                {missing.join(", ")} {missing.length === 1 ? "has" : "have"} no matching activity in
+                the target version where the instance can wait. Choose a target activity.
+              </p>
+            )}
+            {showRuns && (
+              <p id={runsId} data-testid="migrate-runs-at-once" className="migrate-suspended">
+                {immediate.join(", ")} {immediate.length === 1 ? "is" : "are"} not a wait state in
+                the target version: the engine runs it at once on migration.
+              </p>
+            )}
+            {showSuspended && (
+              <p id={suspendedId} data-testid="migrate-suspended" className="migrate-suspended">
+                {instance.suspended &&
+                  "This instance is suspended: it stays suspended on the new version. "}
+                {targetDef?.suspended &&
+                  `Target version ${targetDef.version} is suspended${
+                    instance.suspended
+                      ? "."
+                      : ": the instance stays active and runs on a suspended version."
+                  }`}
               </p>
             )}
           </div>
+          {showSuspended && (
+            <label className="migrate-confirm">
+              <input
+                type="checkbox"
+                aria-describedby={suspendedId}
+                checked={confirmed}
+                onChange={(e) => setConfirmed(e.target.checked)}
+                disabled={busy}
+              />
+              Migrate anyway
+            </label>
+          )}
 
           {error && (
             <div className="mt-3">
@@ -472,7 +619,7 @@ function MigrateInstanceDialog({
             data-testid="migrate-instance-submit"
             onClick={submit}
             disabled={!canSubmit}
-            aria-describedby={showUnmapped ? unmappedId : undefined}
+            aria-describedby={describedBy || undefined}
           >
             {busy ? "Migrating…" : "Migrate"}
           </button>

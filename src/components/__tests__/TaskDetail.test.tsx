@@ -123,6 +123,22 @@ describe("<TaskDetail> — Story 11.4 surface", () => {
     cleanup();
   });
 
+  // Story 40.10: claim/resolve/delegate/edit all reload the task object.
+  it("refetches identity links on a task reload that keeps assignee and owner", async () => {
+    const real = api.listTaskIdentityLinks;
+    const listSpy = vi.fn().mockResolvedValue([]);
+    api.listTaskIdentityLinks = listSpy as unknown as typeof api.listTaskIdentityLinks;
+    try {
+      const task = { ...baseTask, assignee: "kermit", owner: "gonzo" };
+      const { rerender } = render(<TaskDetail task={task} reload={reload} />);
+      await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(1));
+      rerender(<TaskDetail task={{ ...task }} reload={reload} />);
+      await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    } finally {
+      api.listTaskIdentityLinks = real;
+    }
+  });
+
   describe("Resolve visibility predicate", () => {
     it("renders Resolve when assignee === cfg.username AND owner is set AND owner !== assignee", () => {
       render(
