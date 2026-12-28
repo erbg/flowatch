@@ -8,9 +8,9 @@ import { ConnectionSwitch } from "./components/ConnectionSwitch";
 import { ManageConnectionsPanel } from "./components/ManageConnectionsPanel";
 import { buildCurlCommand, CURL_MULTIPART, CURL_UNSERIALIZABLE } from "./lib/curl";
 import { errorStatus } from "./lib/error";
+import { apiKeyForUrl } from "./lib/install-auth-strategy";
 import { randomId } from "./lib/random-id";
 import { type RouteEndpoint, useRouteMeta } from "./lib/route-meta";
-import { getActiveConnection } from "./lib/saved-connections";
 
 interface ApiLogEvent extends CustomEvent<ApiLogEntry> {}
 interface AppToastEvent
@@ -1109,11 +1109,7 @@ export const ApiInspector = ({
                       )}
                       <div className="log-row-detail-actions" data-entry-id={e.id}>
                         {(() => {
-                          const cmd = buildCurlCommand(
-                            e,
-                            api.config(),
-                            getActiveConnection()?.apiKey,
-                          );
+                          const cmd = buildCurlCommand(e, api.config(), apiKeyForUrl(e.url));
                           if (cmd === CURL_MULTIPART) {
                             return (
                               <span className="log-row-detail-note">
