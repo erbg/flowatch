@@ -326,6 +326,29 @@ describe("<TaskFormPanel>", () => {
     expect(onSubmitted).not.toHaveBeenCalled();
   });
 
+  it("keeps the result of a click made as soon as the form appears", async () => {
+    getSpy.mockResolvedValue({
+      formProperties: [{ id: "name", name: "Name", type: "string", required: true }],
+    });
+    // The observer runs right after the commit that shows the form, before
+    // passive effects: a reset in `useEffect` would wipe the error.
+    const observer = new MutationObserver(() => {
+      const submit = screen.queryByTestId("task-form-submit");
+      if (!submit) return;
+      observer.disconnect();
+      fireEvent.click(submit);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      render(<TaskFormPanel taskId="t-1" task={sampleTask} onSubmitted={onSubmitted} />);
+      expect(await screen.findByTestId("task-form-field-error-name")).toHaveTextContent(
+        /required/i,
+      );
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it("submits the controlled values + dispatches nav:invalidate-counts + calls onSubmitted", async () => {
     getSpy.mockResolvedValue({
       formProperties: [

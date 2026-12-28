@@ -306,9 +306,10 @@ export function TaskFormPanel({ taskId, task, onSubmitted }: Props) {
   const [busy, setBusy] = React.useState(false);
 
   // AC-3: reset controlled state when the loaded form changes (taskId
-  // navigation or refresh).
+  // navigation or refresh). A layout effect, so the reset lands before the form
+  // is painted: a passive effect could run after a first click and wipe it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentional reset keyed on the loaded form payload only
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     setValues(initialFormValues(formProperties));
     setFieldErrors({});
     setSubmitError(null);
