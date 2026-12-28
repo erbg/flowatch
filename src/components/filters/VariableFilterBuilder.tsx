@@ -36,10 +36,7 @@ export const VariableFilterBuilder: React.FC<VariableFilterBuilderProps> = ({
   return (
     <div>
       <h4 className="adv-section-title">
-        Variables{" "}
-        <span className="mute" style={{ fontWeight: 400 }}>
-          — all conditions must match (AND)
-        </span>
+        Variables <span className="mute">— all conditions must match (AND)</span>
       </h4>
       <div className="adv-vars">
         {conditions.map((c, i) => (
@@ -56,9 +53,8 @@ export const VariableFilterBuilder: React.FC<VariableFilterBuilderProps> = ({
       </div>
       <button
         type="button"
-        className="btn"
+        className="btn mt-2"
         data-size="sm"
-        style={{ marginTop: 8 }}
         onClick={() => onChange([...conditions, newVariableCondition("process")])}
         data-testid="add-variable"
       >

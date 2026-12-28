@@ -41,12 +41,15 @@ describe("styles split parity (Story 17.1, ADR-005 / Pattern P-007)", () => {
     expect(components.match(/^html\[data-density=/m)).toBeNull();
   });
 
-  it("index.css @imports tokens before components", () => {
+  it("index.css @imports tokens, then components, then filters", () => {
     const stripped = stripCssComments(index);
     const tokensImport = stripped.indexOf('@import url("./tokens.css")');
     const componentsImport = stripped.indexOf('@import url("./components.css")');
     expect(tokensImport).toBeGreaterThanOrEqual(0);
     expect(componentsImport).toBeGreaterThan(tokensImport);
+    // Story 40.9: `.mono.cell-sub` ties with `.tbl .mono` and relies on this order.
+    const filtersImport = stripped.indexOf('@import url("./filters.css")');
+    expect(filtersImport).toBeGreaterThan(componentsImport);
   });
 
   it("combined class-hook selector count matches the pre-17.1 baseline (58) + Story 40.7 (2)", () => {

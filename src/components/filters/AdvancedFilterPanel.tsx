@@ -198,11 +198,7 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
             {dirty && canApply && (
               <span className="mute">Unapplied changes — press Enter or Apply.</span>
             )}
-            {note && (
-              <span className="mute" style={{ marginLeft: "auto" }}>
-                {note}
-              </span>
-            )}
+            {note && <span className="mute adv-note">{note}</span>}
           </div>
         </form>
       )}

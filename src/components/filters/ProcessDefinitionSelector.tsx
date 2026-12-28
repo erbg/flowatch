@@ -241,7 +241,7 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
   return (
     <div className="adv-field adv-def" ref={rootRef}>
       <label htmlFor={id}>Process definition</label>
-      <div style={{ display: "flex", gap: 4 }}>
+      <div className="adv-def-row">
         <button
           id={id}
           ref={triggerRef}
@@ -254,12 +254,7 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
           data-testid="definition-selector"
           title={display}
         >
-          <span
-            style={{ overflow: "hidden", textOverflow: "ellipsis" }}
-            className={value.id || value.key ? "" : "mute"}
-          >
-            {display}
-          </span>
+          <span className={value.id || value.key ? "" : "mute"}>{display}</span>
           <Icon name="chevron" size={11} />
         </button>
         {(value.id || value.key) && (
@@ -316,7 +311,6 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
                 data-active={i === active ? "1" : "0"}
                 data-kind={o.kind}
                 className="adv-def-option"
-                style={o.kind === "version" ? { paddingLeft: 20 } : undefined}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => select(o)}
                 data-testid={`definition-option-${o.kind}`}

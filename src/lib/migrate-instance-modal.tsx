@@ -316,28 +316,26 @@ function MigrateInstanceDialog({
     >
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: stopPropagation only — no interactive role on the panel itself */}
       <div
-        className="modal"
+        className="modal modal-migrate"
         role="dialog"
         aria-modal="true"
         aria-labelledby="migrate-instance-title"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: 600 }}
       >
         <div className="modal-hd">
           <h3 id="migrate-instance-title">Migrate process instance</h3>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn modal-close-end"
             onClick={closeWithFocus}
             disabled={busy}
             aria-label="Close migrate instance modal"
-            style={{ marginLeft: "auto" }}
           >
             <Icon name="x" size={14} />
           </button>
         </div>
         <div className="modal-bd">
-          <p className="mute" style={{ margin: "0 0 12px", fontSize: 12 }}>
+          <p className="mute migrate-intro">
             Instance <span className="mono">{instance.id}</span>
             {current && (
               <>
@@ -351,7 +349,7 @@ function MigrateInstanceDialog({
 
           {versions.error && <ErrorBox error={versions.error} onRetry={versions.reload} />}
           {!versions.loading && !versions.error && candidates.length === 0 && (
-            <p data-testid="migrate-no-versions" style={{ fontSize: 12 }}>
+            <p data-testid="migrate-no-versions" className="fs-12">
               There is no other version of this process definition to migrate to. Deploy a new
               version first.
             </p>
@@ -359,10 +357,7 @@ function MigrateInstanceDialog({
 
           {candidates.length > 0 && (
             <>
-              <label
-                htmlFor="migrate-target"
-                style={{ display: "block", marginBottom: 4, fontSize: 12 }}
-              >
+              <label htmlFor="migrate-target" className="migrate-label">
                 Target version
               </label>
               <select
@@ -376,7 +371,7 @@ function MigrateInstanceDialog({
                   setError(null);
                 }}
                 disabled={busy}
-                style={{ width: "100%", marginBottom: 14 }}
+                className="migrate-target"
               >
                 {!targetId && <option value="">— choose a target version —</option>}
                 {candidates.map((d) => (
@@ -389,15 +384,11 @@ function MigrateInstanceDialog({
                 ))}
               </select>
 
-              <div style={{ fontSize: 12, marginBottom: 4 }}>Current activities</div>
+              <div className="migrate-subhd">Current activities</div>
               {active.error && <ErrorBox error={active.error} onRetry={active.reload} />}
-              {loading && !active.error && (
-                <p className="mute" style={{ fontSize: 12 }}>
-                  Loading…
-                </p>
-              )}
+              {loading && !active.error && <p className="mute fs-12">Loading…</p>}
               {!loading && !active.error && activeIds.length === 0 && (
-                <p className="mute" style={{ fontSize: 12 }}>
+                <p className="mute fs-12">
                   The instance is not waiting in any activity: it is moved without activity
                   mappings.
                 </p>
@@ -417,9 +408,7 @@ function MigrateInstanceDialog({
                         <tr key={from} data-testid={`migrate-mapping-row-${from}`}>
                           <td>
                             {sourceName(from) && <div>{sourceName(from)}</div>}
-                            <div className="mono mute" style={{ fontSize: 11 }}>
-                              {from}
-                            </div>
+                            <div className="mono mute cell-sub">{from}</div>
                           </td>
                           <td>
                             {targetNodes ? (
@@ -431,10 +420,8 @@ function MigrateInstanceDialog({
                                   setOverrides((o) => ({ ...o, [from]: e.target.value }))
                                 }
                                 disabled={busy}
-                                style={{
-                                  width: "100%",
-                                  borderColor: unmapped ? "var(--bad)" : undefined,
-                                }}
+                                className="migrate-map"
+                                data-invalid={unmapped ? "1" : undefined}
                               >
                                 <option value="">— choose a target activity —</option>
                                 {targetNodes.map((n) => (
@@ -445,7 +432,7 @@ function MigrateInstanceDialog({
                                 ))}
                               </select>
                             ) : (
-                              <span className="mute" style={{ fontSize: 12 }}>
+                              <span className="mute fs-12">
                                 same id (target diagram not available, engine decides)
                               </span>
                             )}
@@ -461,11 +448,7 @@ function MigrateInstanceDialog({
 
           <div role="status">
             {showUnmapped && (
-              <p
-                id={unmappedId}
-                data-testid="migrate-unmapped"
-                style={{ margin: "8px 0 0", fontSize: 12, color: "var(--bad)" }}
-              >
+              <p id={unmappedId} data-testid="migrate-unmapped" className="migrate-unmapped">
                 {missing.join(", ")} {missing.length === 1 ? "does" : "do"} not exist in the target
                 version. Choose a target activity.
               </p>
@@ -473,7 +456,7 @@ function MigrateInstanceDialog({
           </div>
 
           {error && (
-            <div style={{ marginTop: 12 }}>
+            <div className="mt-3">
               <ErrorBox error={error} />
             </div>
           )}

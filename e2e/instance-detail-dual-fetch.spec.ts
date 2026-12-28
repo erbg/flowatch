@@ -222,6 +222,26 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
       // The active user task exists in the new version under the same id.
       await expect(modal.getByTestId("migrate-mapping-table")).toBeVisible();
       await expect(modal.getByTestId("migrate-unmapped")).toHaveCount(0);
+      // Story 40.9: class rules that compete with `.modal` and `.tbl .mono`.
+      await expect(modal.getByRole("dialog")).toHaveCSS("width", "600px");
+      await expect(modal.getByTestId("migrate-mapping-table").locator(".cell-sub")).toHaveCSS(
+        "font-size",
+        "11px",
+      );
+      // An unmapped activity paints the select border with `--bad`.
+      const select = modal.locator("select[data-testid^='migrate-mapping-']").first();
+      const bad = await modal.evaluate((el) => {
+        const probe = el.appendChild(document.createElement("span"));
+        probe.style.color = "var(--bad)";
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      const mapped = await select.inputValue();
+      await expect(select).not.toHaveCSS("border-top-color", bad);
+      await select.selectOption("");
+      await expect(select).toHaveCSS("border-top-color", bad);
+      await select.selectOption(mapped);
       await modal.getByTestId("migrate-instance-submit").click();
       await expect(modal).toBeHidden({ timeout: 15_000 });
       // Story 40.8: the Migrate button is remounted, focus goes to its tab.
@@ -284,6 +304,48 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
       await expect(page.getByTestId("instance-jobs-panel")).toBeVisible({ timeout: 15_000 });
     } finally {
       await cancelInstance(fresh.id);
+    }
+  });
+
+  // Story 40.9: the stacktrace cell must beat the `.tbl td` padding.
+  test("Jobs tab stacktrace row has no cell padding", async ({ page }) => {
+    const form = new FormData();
+    form.append(
+      "deployment",
+      new Blob([readFileSync(resolve("e2e/fixtures/loan-with-failing-job.bpmn20.xml"))]),
+      // Same name as in the job specs: their cleanup also removes a leftover of this test.
+      "loan-with-failing-job.bpmn20.xml",
+    );
+    const dep = await fetch(`${FLOWABLE}/repository/deployments`, {
+      method: "POST",
+      headers: { Authorization: BASIC },
+      body: form,
+    });
+    expect(dep.ok).toBe(true);
+    const deploymentId = ((await dep.json()) as FlowableDeployment).id;
+    try {
+      const started = await fetch(`${FLOWABLE}/runtime/process-instances`, {
+        method: "POST",
+        headers: { Authorization: BASIC, "Content-Type": "application/json" },
+        body: JSON.stringify({ processDefinitionKey: "loanWithFailingJob" }),
+      });
+      expect(started.ok).toBe(true);
+      const { id } = (await started.json()) as FlowableProcessInstance;
+      await page.goto(`/instances/${id}?tab=jobs`);
+      const panel = page.getByTestId("instance-jobs-panel");
+      // The job has an exception only after the async executor's first attempt.
+      await expect(async () => {
+        await page.getByTestId("instance-jobs-refresh").click();
+        await expect(panel.locator(".job-exception").first()).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 45_000 });
+      await panel.getByTestId("row-action-trigger").first().click();
+      await page.getByRole("menuitem", { name: "View stacktrace" }).click();
+      await expect(panel.locator("tr[data-stacktrace-row-for] > td")).toHaveCSS("padding", "0px");
+    } finally {
+      await fetch(`${FLOWABLE}/repository/deployments/${deploymentId}?cascade=true`, {
+        method: "DELETE",
+        headers: { Authorization: BASIC },
+      });
     }
   });
 
