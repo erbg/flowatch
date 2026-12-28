@@ -8,9 +8,9 @@ const SRC = join(__dirname, "..");
 const FILTERS = join("components", "filters");
 
 const files = [
-  // The whole folder, so a new filter component is covered from day one.
-  ...readdirSync(join(SRC, FILTERS))
-    .filter((f) => f.endsWith(".tsx"))
+  // The whole folder and its subfolders, so a new filter component is covered from day one.
+  ...readdirSync(join(SRC, FILTERS), { recursive: true, encoding: "utf-8" })
+    .filter((f) => f.endsWith(".tsx") && !f.includes("__tests__"))
     .map((f) => join(FILTERS, f)),
   join("components", "InstanceJobsPanel.tsx"),
   join("components", "InstanceTasksPanel.tsx"),
@@ -19,8 +19,9 @@ const files = [
 ];
 
 describe("no inline styles in the community components (Story 40.9)", () => {
-  it.each(files)("%s has no style= attribute", (file) => {
+  it.each(files)("%s has no inline style", (file) => {
     const source = readFileSync(join(SRC, file), "utf-8");
-    expect(source.match(/\bstyle=/g) ?? []).toEqual([]);
+    // `style=`, `style = ` and a `style:` key in spread or createElement props.
+    expect(source.match(/\bstyle\s*[=:]/g) ?? []).toEqual([]);
   });
 });

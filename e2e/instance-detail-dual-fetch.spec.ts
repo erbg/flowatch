@@ -313,7 +313,8 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
     form.append(
       "deployment",
       new Blob([readFileSync(resolve("e2e/fixtures/loan-with-failing-job.bpmn20.xml"))]),
-      "e2e-40-9-failing-job.bpmn20.xml",
+      // Same name as in the job specs: their cleanup also removes a leftover of this test.
+      "loan-with-failing-job.bpmn20.xml",
     );
     const dep = await fetch(`${FLOWABLE}/repository/deployments`, {
       method: "POST",

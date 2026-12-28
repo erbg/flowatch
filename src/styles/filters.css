@@ -407,7 +407,8 @@
   padding: 8px 0;
   text-align: center;
 }
-/* Secondary line in a table cell. Two classes: it must beat `.tbl .mono`. */
+/* Secondary line in a table cell. Same specificity as `.tbl .mono`: it wins
+   because filters.css is imported after components.css. */
 .mono.cell-sub {
   font-size: 11px;
 }
