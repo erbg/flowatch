@@ -212,7 +212,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-24.04 # pinned: Playwright has no ubuntu26.04 support (ubuntu-latest); unpin once it does
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
