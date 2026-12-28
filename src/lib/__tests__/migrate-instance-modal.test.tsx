@@ -244,6 +244,11 @@ describe("<MigrateInstanceModal>", () => {
   });
 
   it("never flashes the unmapped message when the ids match, also on a target change", async () => {
+    // Activities last: a mapping filled in by a later effect would flash here.
+    spies.listExecutions.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      return page([{ id: "e1", activityId: "approveTask", parentId: "pi-1" }]);
+    });
     const seen: string[] = [];
     const observer = new MutationObserver(() => {
       const el = document.querySelector('[data-testid="migrate-unmapped"]');
@@ -261,6 +266,17 @@ describe("<MigrateInstanceModal>", () => {
     await waitFor(() => expect(submit).toBeEnabled());
     observer.disconnect();
     expect(seen).toEqual([]);
+  });
+
+  it("maps an activity named like an Object.prototype member to itself", async () => {
+    spies.listExecutions.mockResolvedValue(
+      page([{ id: "e1", activityId: "constructor", parentId: "pi-1" }]),
+    );
+    spies.getProcessDefinitionResource.mockResolvedValue(xml("constructor"));
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("migrate-mapping-constructor")).toHaveValue("constructor");
+    expect(screen.queryByTestId("migrate-unmapped")).toBeNull();
+    expect(screen.getByTestId("migrate-instance-submit")).toBeEnabled();
   });
 
   it("keeps the modal open with an ErrorBox when the engine rejects the migration", async () => {

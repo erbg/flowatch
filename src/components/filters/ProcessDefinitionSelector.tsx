@@ -190,6 +190,20 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
   // A failed list load says nothing about a search that is running or done.
   const shownError = serverMode ? result?.error : error;
   const loading = !shownError && (defs === null || searching);
+  const messages: string[] = [];
+  if (shownError) messages.push(shownError);
+  if (loading) messages.push(searching ? "Searching…" : "Loading…");
+  if (!shownError && !loading && options.length === 0) {
+    messages.push(`No matching definitions${serverMode ? " (keys are case-sensitive)" : ""}`);
+  }
+  if (result?.truncated) {
+    messages.push("Too many matches to show them all — refine the search.");
+  }
+  if (!serverMode && defs !== null && total > defs.length) {
+    messages.push(
+      `Showing the first ${defs.length} of ${total} definitions — type to search them all.`,
+    );
+  }
 
   const select = (o: Option) => {
     onChange(o.kind === "key" ? { key: o.key, id: "" } : { key: "", id: o.id });
@@ -260,6 +274,11 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
           </button>
         )}
       </div>
+      {/* Mounted while the popup is closed too: a live region added together
+          with its text is often not announced. */}
+      <div className="sr-only" role="status" data-testid="definition-announcer">
+        {open ? messages.join(" ") : ""}
+      </div>
       {open && (
         <div className="adv-def-pop">
           <input
@@ -307,20 +326,11 @@ export const ProcessDefinitionSelector: React.FC<ProcessDefinitionSelectorProps>
               </div>
             ))}
           </div>
-          {/* Messages stay outside the listbox (options only). Always mounted:
-              a live region added together with its text is often not announced. */}
-          <div className="adv-def-status" role="status">
-            {shownError && <div>{shownError}</div>}
-            {loading && <div>{searching ? "Searching…" : "Loading…"}</div>}
-            {!shownError && !loading && options.length === 0 && (
-              <div>No matching definitions{serverMode && " (keys are case-sensitive)"}</div>
-            )}
-            {result?.truncated && <div>Too many matches to show them all — refine the search.</div>}
-            {!serverMode && defs !== null && total > defs.length && (
-              <div>
-                Showing the first {defs.length} of {total} definitions — type to search them all.
-              </div>
-            )}
+          {/* Outside the listbox (options only); announced by the region above. */}
+          <div className="adv-def-status" data-testid="definition-status">
+            {messages.map((m) => (
+              <div key={m}>{m}</div>
+            ))}
           </div>
         </div>
       )}

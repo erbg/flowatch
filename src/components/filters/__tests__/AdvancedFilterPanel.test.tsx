@@ -77,4 +77,11 @@ describe("AdvancedFilterPanel validation announcements", () => {
     rerender(panel());
     expect(announcer().textContent).toBe("");
   });
+
+  it("separates messages with one full stop, whether or not they end with one", () => {
+    vi.useFakeTimers();
+    render(panel({ issues: [...issue("First."), { field: "g", message: "Second" }] }));
+    tick(1000);
+    expect(announcer().textContent).toBe("First. Second");
+  });
 });

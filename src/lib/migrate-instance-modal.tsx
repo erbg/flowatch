@@ -268,7 +268,11 @@ function MigrateInstanceDialog({
   const targetNodes = targetLoading ? null : (target.data?.nodes ?? null);
   const defaults = defaultMapping(activeIds, targetNodes);
   const mapping = Object.fromEntries(
-    activeIds.map((from) => [from, overrides[from] ?? defaults[from] ?? ""]),
+    // Own keys only: an activity may be called "constructor" or "toString".
+    activeIds.map((from) => [
+      from,
+      (Object.hasOwn(overrides, from) ? overrides[from] : defaults[from]) ?? "",
+    ]),
   );
   const missing = targetLoading ? activeIds : unmappedActivities(activeIds, targetNodes, mapping);
   const loading = versions.loading || active.loading || targetLoading;

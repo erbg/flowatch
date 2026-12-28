@@ -80,6 +80,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
           value={c.scope}
           onChange={(e) => onChange({ ...c, scope: e.target.value as VariableCondition["scope"] })}
           aria-invalid={scopeUnsupported || undefined}
+          aria-describedby={errorId}
           data-testid="variable-scope"
         >
           <option value="process">Process</option>
@@ -110,6 +111,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
           className="select"
           value={c.operator}
           onChange={(e) => onChange({ ...c, operator: e.target.value as VariableOperator })}
+          aria-describedby={errorId}
           data-testid="variable-operator"
         >
           {ALL_OPS.filter((op) => typeOps.includes(op)).map((op) => {

@@ -74,18 +74,22 @@ describe("VariableFilterRow error hint", () => {
       />,
     );
 
-  it("is not an alert and describes the name and value inputs", () => {
+  it("is not an alert and describes the controls that can cause it", () => {
     withError("Value is required");
     expect(screen.queryByRole("alert")).toBeNull();
     const hint = screen.getByText("Value is required");
     const ids = (testId: string) =>
       screen.getByTestId(testId).getAttribute("aria-describedby")?.split(" ") ?? [];
-    expect(ids("variable-name")).toEqual([hint.id]);
+    for (const testId of ["variable-scope", "variable-name", "variable-operator"]) {
+      expect(ids(testId)).toEqual([hint.id]);
+    }
     expect(ids("variable-value")).toEqual([screen.getByText(/exact timestamp/).id, hint.id]);
   });
 
-  it("leaves the name input undescribed without an error", () => {
+  it("leaves the controls undescribed without an error", () => {
     withError(null);
-    expect(screen.getByTestId("variable-name").hasAttribute("aria-describedby")).toBe(false);
+    for (const testId of ["variable-scope", "variable-name", "variable-operator"]) {
+      expect(screen.getByTestId(testId).hasAttribute("aria-describedby")).toBe(false);
+    }
   });
 });

@@ -213,7 +213,10 @@ function ProcessInstanceDetailRoute() {
               instanceId={id}
               onMigrated={() => {
                 setRevision((r) => r + 1);
-                runtimeTabRef.current?.focus();
+                // The operator may have changed tab while the request was pending;
+                // this closure is older than that, so read the live state.
+                const runtimeTab = runtimeTabRef.current;
+                if (runtimeTab?.dataset.on === "1") runtimeTab.focus();
               }}
             />
           </div>

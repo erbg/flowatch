@@ -666,5 +666,6 @@ describe("task-scoped variable row on a process query", () => {
     const row = { ...newVariableCondition("task") };
     const found = issues(buildProcessInstanceQuery(inst({ variables: [row] }), ctx()));
     expect(found.map((i) => i.field)).toEqual([`variables.${row.id}`]);
+    expect(found[0]?.message).toContain("not supported for process instances");
   });
 });

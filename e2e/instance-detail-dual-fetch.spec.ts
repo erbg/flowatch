@@ -244,6 +244,38 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
     }
   });
 
+  test("a tab opened while the migration is pending keeps focus (Story 40.8)", async ({ page }) => {
+    const fresh = await startInstance(`${BUSINESS_KEY}-migrate-tab`);
+    try {
+      await uploadFixture();
+      let release = () => {};
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      await page.route("**/runtime/process-instances/*/migrate", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto(`/instances/${fresh.id}`);
+      await page.getByTestId("migrate-instance").click();
+      const submit = page.getByTestId("migrate-instance-submit");
+      await expect(submit).toBeEnabled({ timeout: 15_000 });
+      await submit.click();
+      // By keyboard: the backdrop covers the tabs, but there is no focus trap.
+      const history = page.getByTestId("instance-tab-history");
+      await history.focus();
+      await page.keyboard.press("Enter");
+      await expect(history).toHaveAttribute("data-on", "1");
+      const migrated = page.waitForResponse((r) => r.url().endsWith("/migrate"));
+      release();
+      expect((await migrated).ok()).toBe(true);
+      await expect(page.getByText(/Migrated to version/)).toBeVisible();
+      await expect(history).toBeFocused();
+    } finally {
+      await cancelInstance(fresh.id);
+    }
+  });
+
   test("Jobs tab renders the per-instance jobs panel", async ({ page }) => {
     const fresh = await startInstance(`${BUSINESS_KEY}-jobs-tab`);
     try {

@@ -92,7 +92,9 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
   const canApply = issues.length === 0;
   // Issue messages embed typed values: announce only after a pause. Keyed on the
   // joined string because `issues` is a new array on every render.
-  const announced = useSettledText(open ? issues.map((i) => i.message).join(". ") : "");
+  const announced = useSettledText(
+    open ? issues.map((i) => i.message.replace(/\.$/, "")).join(". ") : "",
+  );
   return (
     <section className="adv-filters" aria-label="Filters" data-testid={`${idPrefix}-filters`}>
       <div className="adv-filters-bar">

@@ -421,6 +421,9 @@ test.describe("axe-core open-state scan — filters and migrate modal (Story 40.
             // The newest version has no newer target: choose one so the table renders.
             await modal.getByTestId("migrate-target").selectOption({ index: 1 });
             await expect(modal.getByTestId("migrate-mapping-table")).toBeVisible();
+            // Clear one mapping so the unmapped message is on screen too.
+            await modal.locator("select[data-testid^='migrate-mapping-']").first().selectOption("");
+            await expect(modal.getByTestId("migrate-unmapped")).toBeVisible();
           },
         });
       });
