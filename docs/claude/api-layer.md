@@ -2,7 +2,7 @@
 
 ## API layer — single request() funnel
 
-[src/api.js](../../src/api.js) is a thin wrapper around `fetch()`. Every endpoint method goes through a single `request(method, path, { params, body, base, raw, asResponse })` function that injects Basic auth, logs the call, and parses the response. Errors propagate to the caller — there is no offline fallback. `{ asResponse: true }` short-circuits the parse step and returns the raw `Response` so binary callers (e.g. `api.getDeploymentResource`) can pick `.blob()` / `.arrayBuffer()`; mutually exclusive with `raw`.
+[src/api.ts](../../src/api.ts) is a thin wrapper around `fetch()`. Every JSON endpoint method goes through a single `request(method, path, { params, body, base, raw, asResponse, signal, apiKey })` function that adds the headers of the active auth strategy and the optional API key, logs the call, and parses the response. Multipart uploads go through `multipartFetch()` in the same file, with the same headers and logging. Errors propagate to the caller — there is no offline fallback. `{ asResponse: true }` short-circuits the parse step and returns the raw `Response` so binary callers (e.g. `api.getDeploymentResource`) can pick `.blob()` / `.arrayBuffer()`; mutually exclusive with `raw`.
 
 Two important details:
 
@@ -10,7 +10,7 @@ Two important details:
 - **`/identity/tenants` does not exist in flowable-rest 7.2.** `api.listTenants()` derives distinct tenant IDs from `/repository/deployments` instead.
 - **Flowable job IDs are scoped to per-type namespaces** (Story 12.2). Executable jobs, timer jobs, and dead-letter jobs live in three SEPARATE URL namespaces with different valid action verbs and different stacktrace endpoints. `POST /management/jobs/{timerId}` returns 404; the `/management/timer-jobs/{id}` endpoint accepts `{action: "move"}` (fire-now) and `{action: "reschedule", dueDate: <iso>}`; `/management/deadletter-jobs/{id}` accepts `{action: "move"}`. Use the namespace-specific wrappers in [src/api.ts](../../src/api.ts) (`executeJob` / `executeTimerJob` / `rescheduleTimerJob` / `moveDeadLetterJob` plus three stacktrace variants). Full quirk listed as RC-11 in [docs/runtime-caveats.md](../runtime-caveats.md). The handler-side pattern is **tab-aware action-verb dispatch** (see component-patterns.md).
 
-When adding a new endpoint, just add a wrapper in [api.js](../../src/api.js) and export it from the `api` object at the bottom of the file.
+When adding a new endpoint, add a wrapper in the matching `src/api-*.ts` split file and expose it on the `api` object at the bottom of [api.ts](../../src/api.ts). `api.ts` itself is close to the 50 KB limit enforced by `scripts/ci/check-file-size.sh`, so keep additions there minimal.
 
 ## Pluggable AuthStrategy seam
 

@@ -1,6 +1,6 @@
 # Flowatch Documentation Index
 
-_Generated: 2026-05-11 by `bmad-document-project` (deep scan). Last updated: 2026-06-18._
+_Generated: 2026-05-11 by `bmad-document-project` (deep scan). Last updated: 2026-12-28._
 
 ## Project overview
 
@@ -13,12 +13,12 @@ _Generated: 2026-05-11 by `bmad-document-project` (deep scan). Last updated: 202
 
 | Attribute              | Value                                                                            |
 | ---------------------- | -------------------------------------------------------------------------------- |
-| Framework              | React 18.3.1                                                                     |
-| Bundler                | Vite 5 (`vite.config.ts`)                                                        |
-| Modeler libs           | bpmn-js 17.x, dmn-js 16.x, @bpmn-io/form-js-viewer                              |
+| Framework              | React 19                                                                         |
+| Bundler                | Vite 6 (`vite.config.ts`)                                                        |
+| Modeler libs           | bpmn-js 18.x, dmn-js 17.x, @bpmn-io/form-js-viewer                              |
 | Engine consumed        | Flowable REST 7.2.0 (external, runs in Docker)                                   |
 | Persistence            | None client-side beyond `localStorage`; PostgreSQL 16 for Flowable               |
-| Tests / lint / format  | Vitest (unit) · Biome v2 (lint/format) · Playwright (E2E)                        |
+| Tests / lint / format  | Vitest (unit + browser) · Biome v2 (lint/format) · Playwright (E2E)              |
 | Entry point            | [src/main.tsx](../src/main.tsx) → `<App/>` in [src/app.tsx](../src/app.tsx)      |
 | Routing                | TanStack Router — file-based routes under [src/routes/](../src/routes/)          |
 | State                  | `useState` / `useEffect` only; `window` events for cross-cutting signals         |
@@ -28,6 +28,7 @@ _Generated: 2026-05-11 by `bmad-document-project` (deep scan). Last updated: 202
 
 - [Project overview](./project-overview.md) — purpose, exec summary, tech stack table
 - [Architecture](./architecture.md) — components, data flow, integrations, risks
+- [Advanced server-side filters](./advanced-filters.md) — filter behaviour and engine compatibility on `/instances` and `/tasks`
 - [Component inventory](./component-inventory.md) — React components catalogued _(snapshot: 2026-05-11; many new components added since)_
 - [Development guide](./development-guide.md) — setup, build, run, conventions
 - [Deployment guide](./deployment-guide.md) — Docker stack, native CORS, prod notes
@@ -49,8 +50,8 @@ _Generated: 2026-05-11 by `bmad-document-project` (deep scan). Last updated: 202
 
 ## Existing documentation in the repo
 
-- [CLAUDE.md](../CLAUDE.md) — **authoritative AI-agent contract.** Read first. Documents conventions ("no TypeScript", "no state library", "live API only"), architectural choices, and the design-system vocabulary.
-- [README.md](../README.md) — **stale.** Contains a generic Claude Design handoff notice that predates implementation. Treat as out of date until rewritten.
+- [CLAUDE.md](../CLAUDE.md) — **authoritative AI-agent contract.** Read first. Documents conventions ("TypeScript strict", "no state library", "live API only"), architectural choices, and the design-system vocabulary.
+- [README.md](../README.md) — public project overview and quick start.
 - [.claude/commands/flowable-status.md](../.claude/commands/flowable-status.md) — `/flowable-status` slash command (engine health + active counts).
 - [.claude/commands/deploy-process.md](../.claude/commands/deploy-process.md) — `/deploy-process <file>` slash command (BPMN/DMN deployment via `curl`).
 
@@ -67,7 +68,7 @@ Defaults connect to `http://localhost:8080/flowable-rest/service` with `rest-adm
 
 To add a new screen, create a route file under [src/routes/](../src/routes/) following the TanStack Router file-based pattern. See [development-guide.md](./development-guide.md#add-a-new-screen) for details.
 
-For new API endpoints, add a wrapper in [src/api.ts](../src/api.ts) (or the relevant split file — `api-app.ts`, `api-history.ts`, `api-identity.ts`) that goes through `request(...)` and export it from the `api` object at the bottom. See [API contracts](./api-contracts.md).
+For new API endpoints, add a wrapper in [src/api.ts](../src/api.ts) (or the relevant split file — `api-advanced.ts`, `api-app.ts`, `api-history.ts`, `api-identity.ts`) that goes through `request(...)` and export it from the `api` object at the bottom. See [API contracts](./api-contracts.md).
 
 ## Brownfield PRD pointer
 
