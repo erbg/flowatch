@@ -42,7 +42,14 @@ import React from "react";
 import { api, type FlowableDecision } from "../api";
 import { Icon, toast } from "../components";
 import { DeployDmnModal, type DeployDmnModalTarget } from "../lib/deploy-dmn-modal";
+import {
+  applySheetToDecision,
+  decisionTableToSheet,
+  findTableDecision,
+  isTableDecision,
+} from "../lib/dmn-excel";
 import { ExecuteDecisionModal } from "../lib/execute-decision-modal";
+import { buildXlsx, readXlsx } from "../lib/xlsx";
 import { BLANK_DMN_XML, LOAN_DMN_XML } from "./starters";
 
 // @migration-any: dmn-js DI container, event-bus payloads, and view shapes
@@ -85,6 +92,60 @@ function download(name: string, content: BlobPart, type: string): void {
     a.remove();
   }, 0);
 }
+
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+// The decision table the operator is working on: the open decision-table
+// view, or — in the DRD — the selected decision if it has a decision table.
+const selectedTableDecision = (m: AnyModeler): AnyEl | null => {
+  try {
+    const view = m.getActiveView?.();
+    if (view?.type === "decisionTable" && isTableDecision(view.element)) return view.element;
+    if (view?.type === "drd") {
+      const selected = m.getActiveViewer?.()?.get?.("selection")?.get?.() ?? [];
+      const bo = selected.length === 1 ? selected[0]?.businessObject : null;
+      if (isTableDecision(bo)) return bo;
+    }
+  } catch {
+    // fall through — no usable selection
+  }
+  return null;
+};
+
+const NO_TABLE_SELECTED = "Open a decision table (or select one in the DRD) to export or import it";
+
+const safeFilePart = (s: string): string =>
+  s.replace(/[^\p{L}\p{N}_.-]+/gu, "-").replace(/^-+|-+$/g, "") || "decision";
+
+/**
+ * Dropdown options. Default: latest version per (tenant, key) — plus the
+ * loaded decision when it is an older version, so the select never shows a
+ * value it has no option for. `allVersions`: every version. Both sorted by
+ * key, then tenant, then version descending, so versions of one decision sit
+ * together, newest first.
+ */
+export const decisionDropdownOptions = (
+  decisions: FlowableDecision[],
+  allVersions: boolean,
+  activeId?: string | null,
+): FlowableDecision[] => {
+  const sorted = [...decisions].sort(
+    (a, b) =>
+      a.key.localeCompare(b.key) ||
+      (a.tenantId ?? "").localeCompare(b.tenantId ?? "") ||
+      b.version - a.version,
+  );
+  if (allVersions) return sorted;
+  const seen = new Set<string>();
+  return sorted.filter((d) => {
+    const group = `${d.tenantId ?? ""}\u0000${d.key}`;
+    if (!seen.has(group)) {
+      seen.add(group);
+      return true;
+    }
+    return d.id === activeId;
+  });
+};
 
 interface DmnModelerProps {
   /** Deep-link: pre-select this decision and trigger its XML load on mount. */
@@ -240,6 +301,12 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
   const [view, setView] = React.useState<"drd" | "table">("table");
   const [error, setError] = React.useState<string | null>(null);
   const [dirty, setDirty] = React.useState(false);
+  // Edits applied outside dmn-js's command stack (Excel import re-imports the
+  // XML, which resets every view's stack) — OR'd into the dirty probe so the
+  // next views.changed doesn't silently clear "unsaved". Reset on each load.
+  const externalDirtyRef = React.useRef(false);
+  const excelInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [allVersions, setAllVersions] = React.useState(false);
   // The old fixed-input test-runner side panel was retired in favour of
   // the canonical <ExecuteDecisionModal> (form generation from parsed XML
   // inputs). The modal is opened from a top-bar action button after
@@ -322,11 +389,11 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
       // is what's now relevant. Also attempt the .dmn-definitions caret-
       // reset patch here: the DRD viewer is only instantiated once it
       // becomes active, so we patch lazily on every view switch.
-      setDirty(probeActiveViewDirty(m));
+      setDirty(externalDirtyRef.current || probeActiveViewDirty(m));
       patchDmnDefinitionsCaretReset(m);
     };
     const onCommandStackChanged = (_event: DmnCommandStackChangedEvent) => {
-      setDirty(probeActiveViewDirty(m));
+      setDirty(externalDirtyRef.current || probeActiveViewDirty(m));
     };
     const onSelectionChanged = (_event: DmnSelectionChangedEvent) => {
       // Selection events are unused by the chrome today; we subscribe so
@@ -373,6 +440,7 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
     async (xml: string, preferKey?: string | null): Promise<void> => {
       const m = modelerRef.current;
       if (!m) return;
+      externalDirtyRef.current = false;
       await m.importXML(xml);
       try {
         const views: AnyEl[] = m.getViews?.() ?? [];
@@ -555,6 +623,63 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
     download(filename, xml, "application/xml");
   };
 
+  // Excel export: the selected decision table only (live definitions —
+  // includes unsaved edits). File name: <dmn file>-<decision id>.xlsx.
+  const exportExcel = () => {
+    const m = modelerRef.current;
+    if (!m) return;
+    const decision = selectedTableDecision(m);
+    if (!decision) {
+      toast({ kind: "err", text: NO_TABLE_SELECTED });
+      return;
+    }
+    try {
+      const sheet = decisionTableToSheet(decision);
+      const base = filename.replace(/\.(dmn|xml)$/i, "") || "decision";
+      const name =
+        base === decision.id
+          ? `${safeFilePart(base)}.xlsx`
+          : `${safeFilePart(base)}-${safeFilePart(decision.id)}.xlsx`;
+      download(name, buildXlsx([sheet]) as BlobPart, XLSX_MIME);
+    } catch (e) {
+      toast({ kind: "err", text: `Excel export failed: ${(e as Error)?.message || e}` });
+    }
+  };
+
+  // Excel import into the selected decision table only: parse the current
+  // XML with the modeler's own moddle, replace that table, re-import. The
+  // result is unsaved (Deploy / Save as new version to persist).
+  const importExcel = async (file: File) => {
+    const m = modelerRef.current;
+    if (!m) return;
+    const selected = selectedTableDecision(m);
+    if (!selected) {
+      toast({ kind: "err", text: NO_TABLE_SELECTED });
+      return;
+    }
+    try {
+      const sheets = readXlsx(new Uint8Array(await file.arrayBuffer()));
+      const moddle = m._moddle;
+      if (!moddle) throw new Error("DMN modeler not ready");
+      const { xml } = await m.saveXML();
+      const { rootElement } = await moddle.fromXML(xml, "dmn:Definitions");
+      const target = findTableDecision(rootElement, selected.id);
+      if (!target) throw new Error(`Decision "${selected.id}" not found in the model`);
+      const { warnings } = applySheetToDecision(target, sheets, (t, a) => moddle.create(t, a));
+      const out = await moddle.toXML(rootElement, { format: true });
+      await importAndFit(out.xml as string, target.id);
+      externalDirtyRef.current = true;
+      setDirty(true);
+      toast({
+        kind: "ok",
+        text: `Imported ${file.name} into decision table "${target.name || target.id}" — deploy to apply`,
+      });
+      for (const w of warnings) toast({ kind: "warn", text: w, ttl: 8000 });
+    } catch (e) {
+      toast({ kind: "err", text: `Excel import failed: ${(e as Error)?.message || e}`, ttl: 8000 });
+    }
+  };
+
   // Story 16.4 AC-6: deploy + post-deploy "Open the deployed decision" toast.
   // Deploy now opens a confirmation modal asking for the DMN definition
   // NAME + ID, pre-filled from the XML's `<definitions id name>` tuple
@@ -606,6 +731,7 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
     const { xml: rawXml } = await m.saveXML({ format: true });
     const xml = rewriteDefinitionsIdAndName(rawXml, chosenKey, chosenName);
     const deployment = await api.deployDmn(filename, xml);
+    externalDirtyRef.current = false;
     setDirty(false);
     // Refresh the dropdown so the new decision is selectable.
     const refresh = api
@@ -782,13 +908,25 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
           <option value="">
             {creatingNew ? "— new draft —" : "— template (loan-eligibility) —"}
           </option>
-          {decisions.map((d) => (
+          {decisionDropdownOptions(decisions, allVersions, activeDecision?.id).map((d) => (
             <option key={d.id} value={d.id}>
               {d.key} v{d.version}
               {d.name && d.name !== d.key ? ` — ${d.name}` : ""}
             </option>
           ))}
         </select>
+        <label
+          className="mod-toggle"
+          title="List every deployed version instead of only the latest per decision"
+        >
+          <input
+            type="checkbox"
+            data-testid="dmn-all-versions"
+            checked={allVersions}
+            onChange={(e) => setAllVersions(e.currentTarget.checked)}
+          />
+          All versions
+        </label>
         <div className="sep" />
         <div className="seg-row" style={{ margin: 0 }}>
           <button
@@ -864,6 +1002,42 @@ export const DmnModeler = ({ initialDecisionId }: DmnModelerProps) => {
           <Icon name="download" size={13} />
           Export
         </button>
+        <button
+          type="button"
+          className="btn"
+          data-size="sm"
+          data-variant="ghost"
+          data-testid="dmn-export-excel"
+          onClick={exportExcel}
+          title="Download the open decision table as an Excel workbook (.xlsx)"
+        >
+          <Icon name="download" size={13} />
+          Excel
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-size="sm"
+          data-variant="ghost"
+          data-testid="dmn-import-excel"
+          onClick={() => excelInputRef.current?.click()}
+          title="Replace the open decision table with an Excel workbook exported from here"
+        >
+          <Icon name="upload" size={13} />
+          Import Excel
+        </button>
+        <input
+          ref={excelInputRef}
+          type="file"
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          data-testid="dmn-import-excel-input"
+          hidden
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) void importExcel(file);
+          }}
+        />
         <button
           ref={executeBtnRef}
           type="button"

@@ -1145,6 +1145,15 @@
 .mod-toolbar .modeler-dropdown option {
   line-height: var(--row-h, 44px);
 }
+.mod-toolbar .mod-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg-mute);
+  white-space: nowrap;
+  cursor: pointer;
+}
 .mod-toolbar .file-name {
   display: flex;
   align-items: center;
