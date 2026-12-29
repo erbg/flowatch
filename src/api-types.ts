@@ -78,6 +78,8 @@ export interface RequestOpts {
    * any other network failure (status 0) and rejects with the AbortError.
    */
   signal?: AbortSignal | undefined;
+  /** Per-call API key (overrides the active connection's) — used by connection test pings. */
+  apiKey?: string | undefined;
 }
 
 export class FlowableError extends Error {
@@ -500,4 +502,15 @@ export interface FlowableHistoricVariable {
 export interface FlowableHistoricTask extends FlowableTask {
   endTime?: string;
   durationInMillis?: number;
+}
+
+/**
+ * Migration document for POST /runtime/process-instances/{id}/migrate.
+ * Activities whose id exists in the target definition are mapped
+ * automatically by the engine; `activityMappings` is only needed for ids
+ * that changed. The engine returns 200 with an empty body.
+ */
+export interface ProcessInstanceMigrationDocument {
+  toProcessDefinitionId: string;
+  activityMappings?: { fromActivityId: string; toActivityId: string }[];
 }

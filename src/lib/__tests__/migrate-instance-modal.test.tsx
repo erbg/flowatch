@@ -240,6 +240,30 @@ describe("<MigrateInstanceModal>", () => {
     expect(onMigrated).not.toHaveBeenCalled();
   });
 
+  it("never preselects a downgrade: on the newest version the operator must choose", async () => {
+    render(
+      <MigrateInstanceModal
+        instance={{ ...INSTANCE, processDefinitionId: "loanApproval:3:x" }}
+        onClose={vi.fn()}
+        onMigrated={vi.fn()}
+      />,
+    );
+    const select = await screen.findByTestId("migrate-target");
+    await waitFor(() => expect(spies.listExecutions).toHaveBeenCalled());
+    expect(select).toHaveValue("");
+    expect(screen.getByTestId("migrate-instance-submit")).toBeDisabled();
+  });
+
+  it("refuses to validate when the executions page is truncated", async () => {
+    spies.listExecutions.mockResolvedValue({
+      ...page([{ id: "e1", activityId: "approveTask", parentId: "pi-1" }]),
+      total: 900,
+    });
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("error-box")).toHaveTextContent("900 executions");
+    expect(screen.getByTestId("migrate-instance-submit")).toBeDisabled();
+  });
+
   it("explains when there is no other version", async () => {
     spies.listProcessDefinitions.mockResolvedValue(page([def(1)]));
     render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);

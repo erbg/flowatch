@@ -67,8 +67,13 @@ type TaskWide = FlowableTask & {
   endTime?: string;
 };
 
+// No `.default("all")`: a schema default makes the router rewrite a bare `/tasks`
+// to `/tasks?assignee=all`, which supersedes (aborts) the first load. The
+// loader forwards the router's AbortSignal into fetch, so that abort rejected
+// and blanked the page on every direct load / reload. An absent `assignee`
+// means "all" and is resolved where it is read.
 const tasksSearch = z.object({
-  assignee: z.enum(["me", "all", "unassigned"]).optional().default("all"),
+  assignee: z.enum(["me", "all", "unassigned"]).optional(),
   ...listSearchShape,
 });
 
@@ -109,7 +114,11 @@ export const loadTasks = async (
     }, 0);
   }
   const caps = await loadEngineCapabilities();
-  const view = resolveListView("tasks", search);
+  const view = resolveListView(
+    "tasks",
+    search,
+    TASK_SORTS.map((o) => o.key),
+  );
   const filters = getFilterSession("tasks", emptyTaskFilters).applied;
   const built = buildAnyTaskQuery(filters, {
     caps,
@@ -157,7 +166,7 @@ const priTone = (p: number | undefined): "warn" | "mute" | "ok" => {
 export const Route = createFileRoute("/tasks/")({
   validateSearch: tasksSearch,
   loaderDeps: ({ search }) => ({
-    assignee: search.assignee,
+    assignee: search.assignee ?? ("all" as TasksAssignee),
     page: search.page,
     size: search.size,
     sort: search.sort,
@@ -253,7 +262,7 @@ function PageChrome({ children, onRefresh, total = null, loading = false }: Page
 
 function useFilterNav() {
   const search = Route.useSearch();
-  const { assignee } = search;
+  const assignee: TasksAssignee = search.assignee ?? "all";
   const navigate = useNavigate({ from: "/tasks/" });
   const router = useRouter();
   const go = React.useCallback(

@@ -9,7 +9,7 @@
 
 import type React from "react";
 import { api } from "../../api";
-import { instanceChips } from "../../lib/filters/active-filters";
+import { instanceChips, instanceStatusLabel } from "../../lib/filters/active-filters";
 import type { EngineCapabilities } from "../../lib/filters/engine-capabilities";
 import {
   buildInstanceQuery,
@@ -171,6 +171,10 @@ export const InstanceFilterPanel: React.FC<InstanceFilterPanelProps> = ({
       advancedOpen={f.advancedOpen}
       onAdvancedOpenChange={f.setAdvancedOpen}
       chips={f.chips}
+      defaultStatus={{
+        label: instanceStatusLabel(f.applied.status),
+        hint: 'Running includes suspended instances. Choose "Completed" or "All" to see finished ones.',
+      }}
       onRemoveChip={f.removeChip}
       total={total}
       loading={loading}

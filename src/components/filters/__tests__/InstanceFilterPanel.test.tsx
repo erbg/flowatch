@@ -20,6 +20,17 @@ const openPanel = async () => {
 };
 
 describe("<InstanceFilterPanel>", () => {
+  it("shows the default status without opening the panel; clicking it opens the filters", async () => {
+    render(<InstanceFilterPanel caps={CAPS_72} total={3} reload={vi.fn()} />);
+    const chip = screen.getByTestId("status-default-chip");
+    expect(chip).toHaveTextContent("Status:Running");
+    expect(chip).toHaveAttribute("title", expect.stringContaining("suspended"));
+    // not counted as an active filter
+    expect(screen.queryByTestId("filters-active-count")).toBeNull();
+    await userEvent.click(chip);
+    expect(screen.getByTestId("filter-status")).toBeTruthy();
+  });
+
   it("does not query on keystrokes; Enter applies once and resets to page 1", async () => {
     const reload = vi.fn();
     render(<InstanceFilterPanel caps={CAPS_72} total={7} reload={reload} />);
@@ -100,6 +111,19 @@ describe("<InstanceFilterPanel>", () => {
 });
 
 describe("<TaskFilterPanel>", () => {
+  it("shows the default Open status in the bar", async () => {
+    render(
+      <TaskFilterPanel
+        caps={CAPS_72}
+        total={3}
+        reload={vi.fn()}
+        assigneeMode="all"
+        username="rest-admin"
+      />,
+    );
+    expect(screen.getByTestId("status-default-chip")).toHaveTextContent("Status:Open");
+  });
+
   it("Task ID is disabled with the reason on 6.7 for open tasks, enabled for history", async () => {
     render(
       <TaskFilterPanel caps={CAPS_67} total={0} reload={vi.fn()} assigneeMode="all" username="u" />,

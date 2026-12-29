@@ -129,6 +129,7 @@ const fetchVersions = async (
   const key = instance.processDefinitionKey;
   if (!key) {
     const current = await api.getProcessDefinition(instance.processDefinitionId);
+    if (!current.key) throw new Error("Cannot resolve the process key of this instance.");
     return fetchVersions({ ...instance, processDefinitionKey: current.key });
   }
   const params: Record<string, string | number> = {
@@ -151,7 +152,15 @@ const fetchCurrentActivities = async (
     api.listExecutions({ processInstanceId: instance.id, size: EXECUTIONS_PAGE_SIZE }),
     fetchTargetNodes(instance.processDefinitionId),
   ]);
-  return { ids: currentActivityIds(page.data ?? [], sourceNodes), sourceNodes };
+  const executions = page.data ?? [];
+  // A truncated page would hide current activities from the mapping table and
+  // the unmapped check, leaving Migrate enabled on an incomplete mapping.
+  if ((page.total ?? executions.length) > executions.length) {
+    throw new Error(
+      `This instance has ${page.total} executions; only ${executions.length} could be loaded, so the migration cannot be validated safely.`,
+    );
+  }
+  return { ids: currentActivityIds(executions, sourceNodes), sourceNodes };
 };
 
 const fetchTargetNodes = async (definitionId: string): Promise<FlowNode[] | null> => {
@@ -216,11 +225,13 @@ function MigrateInstanceDialog({
   const candidates = (versions.data ?? []).filter((d) => d.id !== instance.processDefinitionId);
   const current = (versions.data ?? []).find((d) => d.id === instance.processDefinitionId);
 
-  // Preselect the newest other version once the list arrives.
+  // Preselect the newest version NEWER than the current one once the list
+  // arrives. Never default to a downgrade: when the instance already runs the
+  // newest version (or the current one is unknown) the operator must choose.
   React.useEffect(() => {
-    const newest = candidates[0];
-    if (!targetId && newest) setTargetId(newest.id);
-  }, [candidates, targetId]);
+    const newer = current ? candidates.find((d) => d.version > current.version) : undefined;
+    if (!targetId && newer) setTargetId(newer.id);
+  }, [candidates, current, targetId]);
 
   const target = useApi<FlowNode[] | null>(() => fetchTargetNodes(targetId), [targetId]);
   const activeIds = React.useMemo(() => active.data?.ids ?? [], [active.data]);
@@ -256,7 +267,7 @@ function MigrateInstanceDialog({
   const targetNodes = target.loading ? null : (target.data ?? null);
   const missing = target.loading ? activeIds : unmappedActivities(activeIds, targetNodes, mapping);
   const loading = versions.loading || active.loading || target.loading;
-  const canSubmit = !busy && !loading && !!targetId && missing.length === 0;
+  const canSubmit = !busy && !loading && !active.error && !!targetId && missing.length === 0;
   const targetDef = candidates.find((d) => d.id === targetId);
 
   const submit = async () => {
@@ -355,6 +366,7 @@ function MigrateInstanceDialog({
                 disabled={busy}
                 style={{ width: "100%", marginBottom: 14 }}
               >
+                {!targetId && <option value="">— choose a target version —</option>}
                 {candidates.map((d) => (
                   <option key={d.id} value={d.id}>
                     v{d.version}
