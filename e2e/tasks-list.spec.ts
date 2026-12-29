@@ -106,6 +106,45 @@ test.describe("/tasks list (Story 11.1)", () => {
     await expect(page.locator("tr[data-task-id]").first()).toBeVisible({ timeout: 15_000 });
   });
 
+  test("Unassigned is disabled with a reason once a completed status is applied", async ({
+    page,
+  }) => {
+    await page.goto("/tasks");
+    const unassigned = page.getByRole("button", { name: "Unassigned" });
+    await expect(unassigned).toBeEnabled();
+    await page.getByTestId("filters-toggle").click();
+    await page.getByTestId("filter-status").selectOption("completed");
+    // Draft only: the button follows the APPLIED status.
+    await expect(unassigned).toBeEnabled();
+    await page.getByTestId("filters-apply").click();
+    await expect(unassigned).toBeDisabled();
+    await expect(unassigned).toHaveAccessibleDescription(/not available for completed tasks/);
+    await expect.poll(() => unassigned.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.5");
+    const quick = page.getByTestId("tasks-assignee-filter");
+    await expect(quick.getByRole("button", { name: "Mine" })).toBeEnabled();
+    await expect(quick.getByRole("button", { name: "All" })).toBeEnabled();
+    await page.getByTestId("filter-status").selectOption("all");
+    await page.getByTestId("filters-apply").click();
+    await expect(unassigned).toHaveAccessibleDescription(/not available when the status is All/);
+  });
+
+  test("an unassigned URL reached with a historic status offers a way out", async ({ page }) => {
+    await page.goto("/tasks?assignee=unassigned");
+    const quick = page.getByTestId("tasks-assignee-filter");
+    await quick.getByRole("button", { name: "All" }).click();
+    await expect(page).toHaveURL(/assignee=all/);
+    await page.getByTestId("filters-toggle").click();
+    await page.getByTestId("filter-status").selectOption("completed");
+    await page.getByTestId("filters-apply").click();
+    await expect(quick.getByRole("button", { name: "Unassigned" })).toBeDisabled();
+    // Filters live in memory, so going back keeps the status and restores the URL.
+    await page.goBack();
+    await expect(page).toHaveURL(/assignee=unassigned/);
+    await expect(quick.getByRole("button", { name: "Unassigned" })).toBeDisabled();
+    await expect(quick.getByRole("button", { name: "Mine" })).toBeEnabled();
+    await expect(quick.getByRole("button", { name: "All" })).toBeEnabled();
+  });
+
   test("⋮ menu surfaces the Delegate modal trigger; Unclaim hidden on unassigned row", async ({
     page,
   }) => {

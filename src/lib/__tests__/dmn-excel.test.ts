@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import DmnModdle from "dmn-moddle";
+import { DmnModdle } from "dmn-moddle";
 import { strToU8 as rawStrToU8, strFromU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { applySheetToDecision, decisionTableToSheet, parseDecisionSheet } from "../dmn-excel";

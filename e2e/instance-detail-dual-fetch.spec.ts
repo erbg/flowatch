@@ -23,6 +23,13 @@ const FLOWABLE = "http://localhost:8080/flowable-rest/service";
 const BASIC = `Basic ${Buffer.from("rest-admin:test").toString("base64")}`;
 const FIXTURE_NAME = "loan-approval.bpmn20.xml";
 const PROCESS_KEY = "loanApproval";
+// Story 40.10: the migrate tests deploy their own key, so they never leave
+// extra versions of the shared fixtures behind.
+const MIGRATE_FIXTURE = "migrate-e2e.bpmn20.xml";
+const MIGRATE_DEPLOYMENT = "e2e-migrate.bpmn20.xml";
+const MIGRATE_KEY = "e2eMigrate";
+// The engine names a deployment after the file, without the BPMN extension.
+const MIGRATE_DEPLOYMENT_NAME = "e2e-migrate";
 
 interface FlowablePage<T> {
   data: T[];
@@ -38,8 +45,8 @@ interface FlowableProcessInstance {
   processDefinitionId?: string;
 }
 
-async function deleteFixtureDeployments() {
-  const res = await fetch(`${FLOWABLE}/repository/deployments?name=${FIXTURE_NAME}&size=100`, {
+async function deleteFixtureDeployments(name = FIXTURE_NAME) {
+  const res = await fetch(`${FLOWABLE}/repository/deployments?name=${name}&size=100`, {
     headers: { Authorization: BASIC },
   });
   if (!res.ok) return;
@@ -52,10 +59,10 @@ async function deleteFixtureDeployments() {
   }
 }
 
-async function uploadFixture(): Promise<void> {
-  const xml = readFileSync(resolve(`e2e/fixtures/${FIXTURE_NAME}`));
+async function uploadFixture(file = FIXTURE_NAME, name = file): Promise<void> {
+  const xml = readFileSync(resolve(`e2e/fixtures/${file}`));
   const form = new FormData();
-  form.append("deployment", new Blob([xml], { type: "application/xml" }), FIXTURE_NAME);
+  form.append("deployment", new Blob([xml], { type: "application/xml" }), name);
   const res = await fetch(`${FLOWABLE}/repository/deployments`, {
     method: "POST",
     headers: { Authorization: BASIC },
@@ -64,11 +71,14 @@ async function uploadFixture(): Promise<void> {
   if (!res.ok) throw new Error(`Fixture deploy failed: ${res.status} ${await res.text()}`);
 }
 
-async function startInstance(businessKey: string): Promise<FlowableProcessInstance> {
+async function startInstance(
+  businessKey: string,
+  processDefinitionKey = PROCESS_KEY,
+): Promise<FlowableProcessInstance> {
   const res = await fetch(`${FLOWABLE}/runtime/process-instances`, {
     method: "POST",
     headers: { Authorization: BASIC, "Content-Type": "application/json" },
-    body: JSON.stringify({ processDefinitionKey: PROCESS_KEY, businessKey }),
+    body: JSON.stringify({ processDefinitionKey, businessKey }),
   });
   if (!res.ok) throw new Error(`Start failed: ${res.status} ${await res.text()}`);
   return (await res.json()) as FlowableProcessInstance;
@@ -79,6 +89,40 @@ async function cancelInstance(id: string): Promise<void> {
     method: "DELETE",
     headers: { Authorization: BASIC },
   });
+}
+
+async function suspend(path: string): Promise<void> {
+  const res = await fetch(`${FLOWABLE}/${path}`, {
+    method: "PUT",
+    headers: { Authorization: BASIC, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "suspend" }),
+  });
+  if (!res.ok) throw new Error(`Suspend failed: ${res.status} ${await res.text()}`);
+}
+
+/** Runs `run` with an instance on v1 and a newer v2; deletes both afterwards. */
+async function withMigratableInstance(
+  businessKey: string,
+  run: (instance: FlowableProcessInstance, newestId: string) => Promise<void>,
+): Promise<void> {
+  // Sweep first: an interrupted run skips the `finally`.
+  await deleteFixtureDeployments(MIGRATE_DEPLOYMENT_NAME);
+  try {
+    await uploadFixture(MIGRATE_FIXTURE, MIGRATE_DEPLOYMENT);
+    const instance = await startInstance(businessKey, MIGRATE_KEY);
+    await uploadFixture(MIGRATE_FIXTURE, MIGRATE_DEPLOYMENT);
+    const res = await fetch(
+      `${FLOWABLE}/repository/process-definitions?key=${MIGRATE_KEY}&sort=version&order=desc&size=1`,
+      { headers: { Authorization: BASIC } },
+    );
+    if (!res.ok) throw new Error(`Definition lookup failed: ${res.status} ${await res.text()}`);
+    const newestId = ((await res.json()) as FlowablePage<{ id: string }>).data[0]?.id ?? "";
+    expect(newestId).not.toBe(instance.processDefinitionId);
+    await run(instance, newestId);
+  } finally {
+    // cascade=true also removes the instances.
+    await deleteFixtureDeployments(MIGRATE_DEPLOYMENT_NAME);
+  }
 }
 
 const BUSINESS_KEY = `e2e-13-1-dual-${Date.now()}`;
@@ -201,45 +245,100 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
   });
 
   test("Migrate… moves a running instance to the newest definition version", async ({ page }) => {
-    const fresh = await startInstance(`${BUSINESS_KEY}-migrate`);
-    try {
-      // Deploy the fixture again: the engine creates a newer version.
-      await uploadFixture();
-      const defsRes = await fetch(
-        `${FLOWABLE}/repository/process-definitions?key=${PROCESS_KEY}&sort=version&order=desc&size=1`,
-        { headers: { Authorization: BASIC } },
-      );
-      const newest = ((await defsRes.json()) as FlowablePage<{ id: string }>).data[0];
-      expect(newest?.id).not.toBe(fresh.processDefinitionId);
+    await withMigratableInstance(`${BUSINESS_KEY}-migrate`, async (fresh, newestId) => {
+      // Both suspended cases are accepted by the engine: the UI asks first.
+      await suspend(`repository/process-definitions/${newestId}`);
+      await suspend(`runtime/process-instances/${fresh.id}`);
 
       await page.goto(`/instances/${fresh.id}`);
       await page.getByTestId("migrate-instance").click();
       const modal = page.getByTestId("migrate-instance-modal");
       await expect(modal).toBeVisible();
-      await expect(modal.getByTestId("migrate-target")).toHaveValue(newest?.id ?? "", {
+      await expect(modal.getByTestId("migrate-target")).toHaveValue(newestId, {
         timeout: 15_000,
       });
       // The active user task exists in the new version under the same id.
       await expect(modal.getByTestId("migrate-mapping-table")).toBeVisible();
       await expect(modal.getByTestId("migrate-unmapped")).toHaveCount(0);
+      // Story 40.10: the synchronous task is not a migration target.
+      const select = modal.getByTestId("migrate-mapping-review");
+      await expect(select.locator('option[value="review"]')).toHaveCount(1);
+      await expect(select.locator('option[value="notify"]')).toHaveCount(0);
+      // Story 40.10: the confirm step names what is suspended.
+      const warning = modal.getByTestId("migrate-suspended");
+      await expect(warning).toContainText("This instance is suspended");
+      await expect(warning).toContainText("Target version 2 is suspended");
+      const submit = modal.getByTestId("migrate-instance-submit");
+      await expect(submit).toBeDisabled();
+      await modal.getByRole("checkbox", { name: "Migrate anyway" }).check();
+      await expect(submit).toBeEnabled();
+      // Story 40.9: class rules that compete with `.modal` and `.tbl .mono`.
+      await expect(modal.getByRole("dialog")).toHaveCSS("width", "600px");
+      await expect(modal.getByTestId("migrate-mapping-table").locator(".cell-sub")).toHaveCSS(
+        "font-size",
+        "11px",
+      );
+      // An unmapped activity paints the select border with `--bad`.
+      const bad = await modal.evaluate((el) => {
+        const probe = el.appendChild(document.createElement("span"));
+        probe.style.color = "var(--bad)";
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      const mapped = await select.inputValue();
+      await expect(select).not.toHaveCSS("border-top-color", bad);
+      await select.selectOption("");
+      await expect(select).toHaveCSS("border-top-color", bad);
+      await select.selectOption(mapped);
       await modal.getByTestId("migrate-instance-submit").click();
       await expect(modal).toBeHidden({ timeout: 15_000 });
+      // Story 40.8: the Migrate button is remounted, focus goes to its tab.
+      await expect(page.getByTestId("instance-tab-runtime")).toBeFocused();
 
       // Engine state: the instance now runs on the newest version.
       const instRes = await fetch(`${FLOWABLE}/runtime/process-instances/${fresh.id}`, {
         headers: { Authorization: BASIC },
       });
-      const inst = (await instRes.json()) as { processDefinitionId: string };
-      expect(inst.processDefinitionId).toBe(newest?.id);
+      const inst = (await instRes.json()) as { processDefinitionId: string; suspended: boolean };
+      expect(inst.processDefinitionId).toBe(newestId);
+      // The confirm step said so.
+      expect(inst.suspended).toBe(true);
       // UI state: the runtime panel remounted and links the new definition.
       await expect(
         page
           .getByTestId("instance-runtime-panel")
-          .locator(`a[href="/definitions/${encodeURIComponent(newest?.id ?? "")}"]`),
+          .locator(`a[href="/definitions/${encodeURIComponent(newestId)}"]`),
       ).toBeVisible({ timeout: 15_000 });
-    } finally {
-      await cancelInstance(fresh.id);
-    }
+    });
+  });
+
+  test("a tab opened while the migration is pending keeps focus (Story 40.8)", async ({ page }) => {
+    await withMigratableInstance(`${BUSINESS_KEY}-migrate-tab`, async (fresh) => {
+      let release = () => {};
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      await page.route("**/runtime/process-instances/*/migrate", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto(`/instances/${fresh.id}`);
+      await page.getByTestId("migrate-instance").click();
+      const submit = page.getByTestId("migrate-instance-submit");
+      await expect(submit).toBeEnabled({ timeout: 15_000 });
+      await submit.click();
+      // By keyboard: the backdrop covers the tabs, but there is no focus trap.
+      const history = page.getByTestId("instance-tab-history");
+      await history.focus();
+      await page.keyboard.press("Enter");
+      await expect(history).toHaveAttribute("data-on", "1");
+      const migrated = page.waitForResponse((r) => r.url().endsWith("/migrate"));
+      release();
+      expect((await migrated).ok()).toBe(true);
+      await expect(page.getByText(/Migrated to version/)).toBeVisible();
+      await expect(history).toBeFocused();
+    });
   });
 
   test("Jobs tab renders the per-instance jobs panel", async ({ page }) => {
@@ -250,6 +349,48 @@ test.describe("/instances/$id dual-fetch sibling pattern (Story 13.1)", () => {
       await expect(page.getByTestId("instance-jobs-panel")).toBeVisible({ timeout: 15_000 });
     } finally {
       await cancelInstance(fresh.id);
+    }
+  });
+
+  // Story 40.9: the stacktrace cell must beat the `.tbl td` padding.
+  test("Jobs tab stacktrace row has no cell padding", async ({ page }) => {
+    const form = new FormData();
+    form.append(
+      "deployment",
+      new Blob([readFileSync(resolve("e2e/fixtures/loan-with-failing-job.bpmn20.xml"))]),
+      // Same name as in the job specs: their cleanup also removes a leftover of this test.
+      "loan-with-failing-job.bpmn20.xml",
+    );
+    const dep = await fetch(`${FLOWABLE}/repository/deployments`, {
+      method: "POST",
+      headers: { Authorization: BASIC },
+      body: form,
+    });
+    expect(dep.ok).toBe(true);
+    const deploymentId = ((await dep.json()) as FlowableDeployment).id;
+    try {
+      const started = await fetch(`${FLOWABLE}/runtime/process-instances`, {
+        method: "POST",
+        headers: { Authorization: BASIC, "Content-Type": "application/json" },
+        body: JSON.stringify({ processDefinitionKey: "loanWithFailingJob" }),
+      });
+      expect(started.ok).toBe(true);
+      const { id } = (await started.json()) as FlowableProcessInstance;
+      await page.goto(`/instances/${id}?tab=jobs`);
+      const panel = page.getByTestId("instance-jobs-panel");
+      // The job has an exception only after the async executor's first attempt.
+      await expect(async () => {
+        await page.getByTestId("instance-jobs-refresh").click();
+        await expect(panel.locator(".job-exception").first()).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 45_000 });
+      await panel.getByTestId("row-action-trigger").first().click();
+      await page.getByRole("menuitem", { name: "View stacktrace" }).click();
+      await expect(panel.locator("tr[data-stacktrace-row-for] > td")).toHaveCSS("padding", "0px");
+    } finally {
+      await fetch(`${FLOWABLE}/repository/deployments/${deploymentId}?cascade=true`, {
+        method: "DELETE",
+        headers: { Authorization: BASIC },
+      });
     }
   });
 

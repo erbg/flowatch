@@ -64,3 +64,7 @@ secret:
       match: "alice-test"
     - name: "Keycloak OIDC test-fixture bootstrap admin password (Story 28.4)"
       match: "admin"
+    - name: "Test-fixture API key for origin-scoping Vitest (Story 40.11)"
+      match: "fixture-api-key"
+    - name: "Test-fixture edited API key for origin-scoping Vitest (Story 40.11)"
+      match: "fixture-api-key-2"

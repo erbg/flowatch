@@ -240,9 +240,9 @@ export function TaskDetail({ task, reload }: Props) {
         </div>
       </div>
 
-      {/* Keyed on assignee/owner: claim, delegate and edit change the
-          task's identity links, so the panel refetches after reload(). */}
-      <TaskIdentityLinksPanel key={`${t.assignee ?? ""}|${t.owner ?? ""}`} taskId={t.id} />
+      {/* reload() yields a new task object: claim, resolve, delegate and edit
+          all refetch the links, also when assignee and owner stay. */}
+      <TaskIdentityLinksPanel taskId={t.id} reloadSignal={task} />
 
       <TaskFormPanel taskId={t.id} task={task} onSubmitted={() => navigate({ to: "/tasks" })} />
 

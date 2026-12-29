@@ -143,7 +143,11 @@ The full doc index lives at [docs/index.md](docs/index.md).
 
 ## Status
 
-**Pre-alpha.** Flowatch runs against `flowable-rest:7.2.0` end-to-end today, and is being put on a defensible engineering footing — tests, lint, formatter, CI, and a TypeScript move — before adding net-new capabilities. Treat existing implementation choices as starting points to validate, not as permanent decisions. The [docs/](docs/) folder is the public source of truth; PRD / architecture / epics / story-specs live in a private companion repo (see [DEVELOPERS.md §2](DEVELOPERS.md#2-first-time-setup) for the two-repo split).
+**Stable.** [v1.0.0](https://github.com/syalioune/flowatch/releases/tag/v1.0.0) shipped in June 2026 and is tested end-to-end against `flowable-rest:7.2.0`; see [docs/compat.md](docs/compat.md) for what that engine supports. 
+
+Work continues on `develop`, published as beta pre-releases; see the [releases page](https://github.com/syalioune/flowatch/releases) for the latest version. 
+
+The [docs/](docs/) folder is the public source of truth; PRD / architecture / epics / story-specs live in a private companion repo (see [DEVELOPERS.md §2](DEVELOPERS.md#2-first-time-setup) for the two-repo split).
 
 ## AI-assisted development
 

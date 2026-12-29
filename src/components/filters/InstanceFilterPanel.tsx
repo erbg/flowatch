@@ -14,6 +14,7 @@ import type { EngineCapabilities } from "../../lib/filters/engine-capabilities";
 import {
   buildInstanceQuery,
   emptyInstanceFilters,
+  engineNote,
   type FilterIssue,
   type InstanceFilters,
   type InstanceStatus,
@@ -192,7 +193,7 @@ export const InstanceFilterPanel: React.FC<InstanceFilterPanelProps> = ({
           issues={issues}
         />
       }
-      note={`Engine ${caps.version ?? "version unknown"} · filtered server-side`}
+      note={`${engineNote(caps)} · filtered server-side`}
     />
   );
 };

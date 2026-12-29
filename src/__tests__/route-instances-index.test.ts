@@ -94,11 +94,76 @@ describe("/instances route loader", () => {
     expect(queryCalls()[1]?.body.tenantId).toBe("acme");
   });
 
-  it("ALSO fetches active historic-activity-instances (finished=false) in parallel", async () => {
+  const activityCalls = () =>
+    calls().filter((c) => c.url.includes("/history/historic-activity-instances"));
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}` }));
+  const stubRows = (data: object[], activity: () => Promise<Response>) => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/management/engine")) return json({ version: engineVersion });
+      if (url.includes("/history/historic-activity-instances")) return activity();
+      return json({ ...page(data.length), data });
+    });
+  };
+  const emptyActivities = async () => json(page());
+
+  it("fetches activities once per RUNNING row of the page, none for ended rows", async () => {
+    stubRows(
+      [{ id: "p1" }, { id: "p2", endTime: "2026-01-01T00:00:00Z" }, { id: "p3" }],
+      emptyActivities,
+    );
     await loadProcessInstances();
-    const act = calls().find((c) => c.url.includes("/history/historic-activity-instances"));
-    expect(act?.url).toContain("finished=false");
-    expect(act?.url).toContain("size=500");
+    const urls = activityCalls().map((c) => new URL(c.url));
+    expect(urls.map((u) => u.searchParams.get("processInstanceId"))).toEqual(["p1", "p3"]);
+    for (const u of urls) {
+      expect(u.searchParams.get("finished")).toBe("false");
+      expect(u.searchParams.get("size")).toBe("100");
+      expect(u.searchParams.get("sort")).toBe("startTime");
+    }
+  });
+
+  it("makes no activity request for an empty page", async () => {
+    await loadProcessInstances();
+    expect(activityCalls()).toEqual([]);
+  });
+
+  it("collects the activities of every row", async () => {
+    let n = 0;
+    stubRows(rows(2), async () => json({ ...page(1), data: [{ id: `a${n++}` }] }));
+    const data = await loadProcessInstances();
+    expect(data.activeActivities.map((a) => a.id).sort()).toEqual(["a0", "a1"]);
+  });
+
+  it("forwards the signal to every activity request, at most 6 in flight", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    stubRows(rows(20), async () => {
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return json(page());
+    });
+    const ctrl = new AbortController();
+    await loadProcessInstances({}, ctrl.signal);
+    expect(activityCalls()).toHaveLength(20);
+    expect(activityCalls().every((c) => c.signal === ctrl.signal)).toBe(true);
+    expect(peak).toBe(6);
+  });
+
+  it("starts no new activity request once the signal is aborted", async () => {
+    const ctrl = new AbortController();
+    stubRows(rows(20), async () => {
+      ctrl.abort();
+      return json(page());
+    });
+    await expect(loadProcessInstances({}, ctrl.signal)).rejects.toThrow();
+    expect(activityCalls().length).toBeLessThanOrEqual(6);
+  });
+
+  it("rejects when an activity request fails, and stops requesting", async () => {
+    stubRows(rows(20), async () => new Response("boom", { status: 500 }));
+    await expect(loadProcessInstances()).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(activityCalls().length).toBeLessThanOrEqual(6);
   });
 
   it("sends every applied filter to the engine (business key, definition key, variables)", async () => {

@@ -46,6 +46,11 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
   const typeOps = operatorsForType(c.type);
   const scopes = scopesForTarget(target);
   const scopeUnsupported = !scopes.includes(c.scope);
+  const dateEquality = c.type === "date" && (c.operator === "equals" || c.operator === "notEquals");
+  // No live region here: the panel announces the same messages once typing stops.
+  const errorId = error || scopeUnsupported ? `${id}-error` : undefined;
+  const valueDescribedBy =
+    [dateEquality ? `${id}-date-hint` : null, errorId].filter(Boolean).join(" ") || undefined;
 
   const setType = (type: VariableType) => {
     const ops = operatorsForType(type);
@@ -75,6 +80,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
           value={c.scope}
           onChange={(e) => onChange({ ...c, scope: e.target.value as VariableCondition["scope"] })}
           aria-invalid={scopeUnsupported || undefined}
+          aria-describedby={errorId}
           data-testid="variable-scope"
         >
           <option value="process">Process</option>
@@ -94,6 +100,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
           autoComplete="off"
           spellCheck={false}
           aria-invalid={!!error || undefined}
+          aria-describedby={errorId}
           data-testid="variable-name"
         />
       </div>
@@ -104,6 +111,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
           className="select"
           value={c.operator}
           onChange={(e) => onChange({ ...c, operator: e.target.value as VariableOperator })}
+          aria-describedby={errorId}
           data-testid="variable-operator"
         >
           {ALL_OPS.filter((op) => typeOps.includes(op)).map((op) => {
@@ -141,6 +149,7 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
             className="select"
             value={c.value === "false" ? "false" : "true"}
             onChange={(e) => onChange({ ...c, value: e.target.value })}
+            aria-describedby={errorId}
             data-testid="variable-value"
           >
             <option value="true">true</option>
@@ -164,26 +173,29 @@ export const VariableFilterRow: React.FC<VariableFilterRowProps> = ({
             autoComplete="off"
             spellCheck={false}
             aria-invalid={!!error || undefined}
+            aria-describedby={valueDescribedBy}
             data-testid="variable-value"
           />
+        )}
+        {dateEquality && (
+          <span id={`${id}-date-hint`} className="adv-hint">
+            {c.operator === "equals"
+              ? "Matches the exact timestamp (seconds are sent as :00). For a whole day, use ≥ that day and < the next day."
+              : "Excludes only this exact timestamp (seconds are sent as :00), not the whole day."}
+          </span>
         )}
       </div>
       <button
         type="button"
-        className="icon-btn"
+        className="icon-btn adv-var-remove"
         onClick={onRemove}
         aria-label={`Remove variable condition ${index + 1}${c.name ? ` (${c.name})` : ""}`}
         data-testid="variable-remove"
-        style={{ marginBottom: 2 }}
       >
         <Icon name="x" size={13} />
       </button>
       {(error || scopeUnsupported) && (
-        <span
-          className="adv-hint"
-          role="alert"
-          style={{ gridColumn: "1 / -1", color: "var(--bad-fg)" }}
-        >
+        <span id={errorId} className="adv-hint adv-var-error">
           {error ?? "Task-variable conditions are only available on the Tasks page."}
         </span>
       )}

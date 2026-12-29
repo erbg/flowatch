@@ -17,7 +17,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { api, type FlowableTask, type FlowableTaskForm, type FlowableVariable } from "../../api";
 import { NAV_INVALIDATE_COUNTS } from "../../lib/nav-events";
 import { TaskDetail } from "../TaskDetail";
@@ -94,7 +94,7 @@ describe("<TaskDetail> — Story 11.4 surface", () => {
   let getVarsSpy: ReturnType<typeof vi.fn>;
   let taskActionSpy: ReturnType<typeof vi.fn>;
   let toastCollector: ReturnType<typeof collectToasts>;
-  let reload: ReturnType<typeof vi.fn>;
+  let reload: Mock<() => void>;
 
   beforeEach(() => {
     getFormSpy = vi.fn().mockResolvedValue(null);
@@ -121,6 +121,22 @@ describe("<TaskDetail> — Story 11.4 surface", () => {
     (api as unknown as Host).config = realConfig;
     toastCollector.dispose();
     cleanup();
+  });
+
+  // Story 40.10: claim/resolve/delegate/edit all reload the task object.
+  it("refetches identity links on a task reload that keeps assignee and owner", async () => {
+    const real = api.listTaskIdentityLinks;
+    const listSpy = vi.fn().mockResolvedValue([]);
+    api.listTaskIdentityLinks = listSpy as unknown as typeof api.listTaskIdentityLinks;
+    try {
+      const task = { ...baseTask, assignee: "kermit", owner: "gonzo" };
+      const { rerender } = render(<TaskDetail task={task} reload={reload} />);
+      await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(1));
+      rerender(<TaskDetail task={{ ...task }} reload={reload} />);
+      await waitFor(() => expect(listSpy).toHaveBeenCalledTimes(2));
+    } finally {
+      api.listTaskIdentityLinks = real;
+    }
   });
 
   describe("Resolve visibility predicate", () => {

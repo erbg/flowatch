@@ -17,12 +17,14 @@ import {
   buildTaskQuery,
   emptyInstanceFilters,
   emptyTaskFilters,
+  INSTANCE_SORTS,
   type InstanceFilters,
+  sortUnavailableReason,
   type TaskBuildContext,
   type TaskFilters,
   unavailableTextFields,
 } from "../query-builders";
-import type { VariableCondition } from "../variables";
+import { newVariableCondition, type VariableCondition } from "../variables";
 
 const CAPS_72 = capabilitiesFor("7.2.0");
 const CAPS_67 = capabilitiesFor("6.7.3-SNAPSHOT");
@@ -564,5 +566,106 @@ describe("reset", () => {
     expect(ok(buildProcessInstanceQuery(filled, ctx()))).not.toEqual(
       ok(buildProcessInstanceQuery(reset, ctx())),
     );
+  });
+});
+
+describe("task *Like properties need no capability gate (6.7.2)", () => {
+  const caps = capabilitiesFor("6.7.2");
+  const filters = task({
+    name: "a%",
+    taskDefinitionKey: "b%",
+    businessKey: "c%",
+    processDefinitionKey: "d%",
+    processDefinitionName: "e%",
+    assignee: "f%",
+    owner: "g%",
+  });
+
+  it("runtime", () => {
+    expect(ok(buildTaskQuery(filters, tctx({ caps })))).toMatchObject({
+      nameLike: "a%",
+      taskDefinitionKeyLike: "b%",
+      processInstanceBusinessKeyLike: "c%",
+      processDefinitionKeyLike: "d%",
+      processDefinitionNameLike: "e%",
+      assigneeLike: "f%",
+      ownerLike: "g%",
+    });
+  });
+
+  it("historic", () => {
+    const historic = { ...filters, status: "completed" as const };
+    expect(ok(buildHistoricTaskQuery(historic, tctx({ caps })))).toMatchObject({
+      taskNameLike: "a%",
+      taskDefinitionKeyLike: "b%",
+      processBusinessKeyLike: "c%",
+      processDefinitionKeyLike: "d%",
+      processDefinitionNameLike: "e%",
+      taskAssigneeLike: "f%",
+      taskOwnerLike: "g%",
+    });
+  });
+});
+
+describe("version detection failure is not reported as a version gap", () => {
+  const caps = { ...capabilitiesFor(null), detectionError: "HTTP 503 Service Unavailable" };
+  const expectUnchecked = (message: string) => {
+    expect(message).toContain("could not be checked: HTTP 503 Service Unavailable");
+    expect(message).not.toMatch(/requires Flowable/i);
+  };
+
+  it("builder issues", () => {
+    const found = issues(
+      buildProcessInstanceQuery(inst({ processDefinitionName: "a%" }), ctx({ caps })),
+    );
+    expect(found).toHaveLength(1);
+    expectUnchecked(found[0]?.message ?? "");
+  });
+
+  it("unavailable fields", () => {
+    const reasons = Object.values(unavailableTextFields("tasks", "runtime-task", caps));
+    const gated = reasons.filter((r) => r.includes("could not be checked"));
+    expect(gated.length).toBeGreaterThan(0);
+    for (const r of reasons) expect(r).not.toMatch(/requires Flowable/i);
+  });
+
+  it("sort reason", () => {
+    const opt = INSTANCE_SORTS.find((o) => o.key === "businessKey");
+    if (!opt) throw new Error("no businessKey sort");
+    expectUnchecked(sortUnavailableReason(opt, "runtime-process", caps) ?? "");
+  });
+});
+
+describe("a version check still running is not reported as a version gap", () => {
+  const caps = capabilitiesFor(null);
+  const opt = INSTANCE_SORTS.find((o) => o.key === "businessKey");
+
+  it("says the version is being checked", () => {
+    const found = issues(
+      buildProcessInstanceQuery(inst({ processDefinitionName: "a%" }), ctx({ caps })),
+    );
+    expect(found[0]?.message).toContain("being checked");
+    const reasons = [
+      found[0]?.message ?? "",
+      ...Object.values(unavailableTextFields("tasks", "runtime-task", caps)),
+      sortUnavailableReason(opt as NonNullable<typeof opt>, "runtime-process", caps) ?? "",
+    ];
+    for (const r of reasons) expect(r).not.toMatch(/requires Flowable|unknown version/i);
+  });
+
+  it("still names the required version for a known older engine", () => {
+    const old = capabilitiesFor("6.7.2");
+    expect(sortUnavailableReason(opt as NonNullable<typeof opt>, "runtime-process", old)).toBe(
+      "Requires Flowable 7.1.0+",
+    );
+  });
+});
+
+describe("task-scoped variable row on a process query", () => {
+  it("is reported even while the row is still empty", () => {
+    const row = { ...newVariableCondition("task") };
+    const found = issues(buildProcessInstanceQuery(inst({ variables: [row] }), ctx()));
+    expect(found.map((i) => i.field)).toEqual([`variables.${row.id}`]);
+    expect(found[0]?.message).toContain("not supported for process instances");
   });
 });
