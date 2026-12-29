@@ -10,11 +10,12 @@
 
 import type React from "react";
 import { api } from "../../api";
-import { taskChips } from "../../lib/filters/active-filters";
+import { taskChips, taskStatusLabel } from "../../lib/filters/active-filters";
 import type { EngineCapabilities } from "../../lib/filters/engine-capabilities";
 import {
   buildAnyTaskQuery,
   emptyTaskFilters,
+  engineNote,
   type FilterIssue,
   type TaskAssigneeMode,
   type TaskFilters,
@@ -200,6 +201,10 @@ export const TaskFilterPanel: React.FC<TaskFilterPanelProps> = ({
       advancedOpen={f.advancedOpen}
       onAdvancedOpenChange={f.setAdvancedOpen}
       chips={f.chips}
+      defaultStatus={{
+        label: taskStatusLabel(f.applied.status),
+        hint: 'Open lists unfinished tasks only. Choose "Completed" or "All" to see finished ones.',
+      }}
       onRemoveChip={f.removeChip}
       total={total}
       loading={loading}
@@ -217,7 +222,7 @@ export const TaskFilterPanel: React.FC<TaskFilterPanelProps> = ({
           issues={issues}
         />
       }
-      note={`Engine ${caps.version ?? "version unknown"} · filtered server-side`}
+      note={`${engineNote(caps)} · filtered server-side`}
     />
   );
 };

@@ -26,5 +26,3 @@ As a maintainer, I want the bundled stack to rely on Flowable's native CORS inst
 **And** README / Makefile (`engine-up` / `engine-health` / `engine-logs`) / `scripts/dev/run-dev.sh` / landing copy are updated; boot-to-working-dashboard stays < 2 min.
 
 ---
-
-## v2+ Placeholder Epics (no stories — gated)

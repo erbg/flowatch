@@ -90,7 +90,7 @@ As a contributor, I want one-line npm scripts for each test tier, so that I don'
 **Then** each script runs the expected tier and reports a clear exit code
 **And** the scripts are documented in DEVELOPERS.md §5.
 
----","type:user-story,state:done,area:qgt,release:0.0.1",0.0.1
+---","type:user-story,state:backlog,area:qgt,release:0.0.1",0.0.1
 NAV-SYS-001: Install TanStack Router and add the root route,"
 As a maintainer, I want TanStack Router installed with a single root route mounting the chrome (Sidebar + Topbar + ApiInspector + Toaster), so that subsequent screen routes can be added incrementally without ripping out the current `App.jsx` switch.
 
@@ -1231,7 +1231,7 @@ The landing page itself ships in milestone 0.0.1 (Epic 6, Stories 6.6 + 6.7, PRD
 
 ---","type:user-story,state:backlog,area:doc,release:1.0.0",1.0.0
 NAV-MIR-010: Configurable per-sub-app URI prefixes,"
-As Mira (an operator running a Flowable engine with non-standard sub-app mount paths), I want to override the DMN/CMMN/App (and process) URI prefixes per connection, so that Flowatch reaches every sub-app on my deployment. Per FR-59.
+As Mira (an operator running a Flowable engine with non-standard sub-app mount paths), I want to override the DMN/CMMN/App (and process) URI prefixes per connection, so that Flowatch reaches every sub-app on my deployment. Per FR-60.
 
 **Acceptance Criteria:**
 
@@ -1268,6 +1268,319 @@ As a maintainer, I want the bundled stack to rely on Flowable's native CORS inst
 
 **And** README / Makefile (`engine-up` / `engine-health` / `engine-logs`) / `scripts/dev/run-dev.sh` / landing copy are updated; boot-to-working-dashboard stays < 2 min.
 
----
+---","type:user-story,state:backlog,area:nav,release:1.0.0",1.0.0
+RUN-MIR-018: Optional per-connection API-key header,"
+As Mira (an operator whose engine sits behind an API gateway), I want an optional API key on each saved connection, so that Flowatch can reach `flowable-rest` through Gravitee/Kong without a proxy.
 
-## v2+ Placeholder Epics (no stories — gated)","type:user-story,state:backlog,area:nav,release:1.0.0",1.0.0
+**Acceptance Criteria:**
+
+**Given** the Add or Edit connection modal
+**When** I enter an API key
+**Then** it is stored per `SavedConnection` and sent in the header named by `VITE_APIKEY_HEADER` (default `X-APIKey`) next to the strategy's `Authorization` header, on every `request()` and multipart call
+
+**Given** the header name is empty, malformed, or `Authorization`
+**Then** it falls back to `X-APIKey` — the key can never shadow `Authorization`
+
+**Given** the API Inspector shows the request
+**Then** the key value is redacted to `***`, and a connection test ping sends only the tested connection's key (per-call, never via a shared provider)","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-019: Advanced server-side filters for Instances and Tasks,"
+As Mira (an operator with thousands of instances), I want filters, sorting and paging executed by the engine, so that I can find the right instance or task without loading everything.
+
+**Acceptance Criteria:**
+
+**Given** `/instances` or `/tasks`
+**When** I apply typed filters (including AND-combined variable conditions)
+**Then** the query is sent via `POST /query/{process-instances,historic-process-instances,tasks,historic-task-instances}` through `request()` and a server pager reflects `total`
+
+**Given** the connected engine cannot run a filter (6.7.x / 7.0.x / 7.1+ capability matrix)
+**Then** Apply is blocked with an explicit reason — a filter is never dropped silently
+
+**Given** a newer filter, page or sort supersedes a request
+**Then** the older request is aborted; an unknown `?sort=` falls back to the default and is not remembered","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-020: Instance detail Tasks and Jobs tabs with task links,"
+As Mira (an operator debugging one instance), I want its tasks and jobs next to the diagram, so that I can see what is waiting and act on stuck jobs.
+
+**Acceptance Criteria:**
+
+**Given** `/instances/$id`
+**When** I open `?tab=tasks`
+**Then** all user tasks (open and completed) are listed with every historic page loaded, open tasks linking to `/tasks/$id`
+
+**Given** `?tab=jobs`
+**Then** executable, timer, suspended and dead-letter jobs are shown in one table (dead-letter first) with execute / reschedule / move-to-executable / stacktrace actions using each job's own namespace; suspended jobs are read-only
+
+**Given** an active user task on the Runtime tab or Audit timeline
+**Then** it links to its task detail via `taskId`","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-021: Migrate a running instance to another definition version,"
+As Mira (an operator after a hotfix deployment), I want to move a running instance to another version of its definition, so that it continues on the fixed model.
+
+**Acceptance Criteria:**
+
+**Given** a running instance and other versions of the same key
+**When** I open Migrate…
+**Then** newer versions are preselectable (never a default downgrade) and current activities come from `GET /runtime/executions`; a truncated executions page blocks validation with an explicit error
+
+**Given** a current activity id missing from the target BPMN
+**Then** Migrate stays disabled until I map it; only changed ids are sent as `activityMappings` to `POST /runtime/process-instances/{id}/migrate`
+
+**Given** success → the detail page remounts on the new version; failure → the modal stays open with the engine error","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-022: Task identity links panel,"
+As Mira (an operator), I want to see a task's assignee, owner, candidates and participants, so that I know who can act on it.
+
+**Acceptance Criteria:**
+
+**Given** `/tasks/$id`
+**Then** `GET /runtime/tasks/{id}/identitylinks` renders assignee, owner, candidate users/groups and participants, with users linking to their identity detail","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-SYS-001: Maintainer hardening of PR #212,"
+As a maintainer, I want the review findings fixed before merge, so that the contribution ships without known regressions.
+
+**Acceptance Criteria:**
+
+**Given** the maintainer review of 2026-12-23
+**Then** the sticky-sort error screens, migrate downgrade default / truncated-executions / failed-activities cases, Tasks-tab 200-row undercount and the global-provider API-key race in `pingForConn` are fixed with regression tests (commit `b23c53c`); manual-test findings are fixed in commit `32a86c7`; pre-merge verification then also fixed a blank `/tasks` page on direct load (the `assignee` search default aborted the first load; `5ccbe9e`), aligned the aria/per-screen e2e mocks and baselines with `POST /query/*` (`f4fe97b`) and restored the NFR-21 size budget and per-file coverage floors via `src/api-advanced.ts` + `src/styles/filters.css` (`ef989ad`). PR #212 merged 2026-12-24 as `284eec6`; GitHub issues #215–#228 — the bundled stack's CORS config allows the API-key header, Copy as curl re-injects the real key, the default status (Running / Open) is shown in the filter bar, and the From/To date inputs no longer overlap; and all 21 PR e2e tests pass against `flowable-rest:7.2.0`","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-023: Filters hardening,"
+As Mira, I want the filter screens to stay correct at scale and on every supported engine, so that results are trustworthy.
+
+**Acceptance Criteria:**
+
+**Given** `/instances`
+**Then** the Activity column fetch is scoped to the page's instance ids and receives the abort signal
+
+**Given** the Unassigned quick filter on a historic target
+**Then** it is disabled with a reason; engine-unreachable errors are reported as such, not as a version gap
+
+**Given** more than 500 process definitions
+**Then** the picker searches server-side; date `equals` variable filters are range-only or hinted; Task `*Like` fields are version-gated once verified on 6.7 / 7.0","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-024: Accessibility pass on the new surfaces,"
+As Mira (a keyboard / screen-reader user), I want the new panels and modal to meet the existing a11y bar.
+
+**Acceptance Criteria:**
+
+**Given** the filter panels, definition picker and Migrate modal
+**Then** `aria-controls` only references mounted nodes; `role=""listbox""` has only options; validation issues use a non-chatty live region; `migrate-unmapped` is announced and tied to the disabled button via `aria-describedby`; focus lands on a stable target after a successful migrate","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-SYS-002: Style conformance for the community components,"
+As a maintainer, I want the new components to follow the design-system rules, so that looks, themes and densities apply uniformly.
+
+**Acceptance Criteria:**
+
+**Given** the PR's filter panels, jobs/tasks panels and migrate modal
+**Then** inline `style={{…}}` is replaced by `.adv-*` / existing classes in `src/styles/components.css` using existing tokens, with computed-style assertions where canvas-adjacent","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-025: Instance detail and migrate polish,"
+As Mira, I want migrate and the instance tabs to handle edge cases, so that I don't mis-migrate.
+
+**Acceptance Criteria:**
+
+**Given** the Migrate modal
+**Then** target activities are limited to wait-state node types; suspended instances and suspended target versions are gated or confirmed
+
+**Given** `/tasks/$id` after a reload
+**Then** the identity-links panel refetches; the migrate e2e uses its own fixture key and cleans up its deployment","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-026: API-key origin scoping and credential docs,"
+As Mira, I want the API key to go only to my engine, so that it cannot leak to another host.
+
+**Acceptance Criteria:**
+
+**Given** a `request()` with a `base` override
+**Then** the key is attached only when the target origin equals the connection origin
+
+**Given** `docs/deployment-guide.md`
+**Then** it documents the key as a gateway credential stored plaintext in `localStorage` like the Basic password","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-SYS-003: Docs reconciliation,"
+As a maintainer, I want the docs to match the code, so that contributors are not misled.
+
+**Acceptance Criteria:**
+
+**Given** `docs/advanced-filters.md`
+**Then** rows on abort scope, disabled-field behaviour, partial-row handling and 6.7 wildcard support match the code; `docs/index.md` lists it
+
+**Given** `CLAUDE.md`
+**Then** the ""No TypeScript"" convention is corrected to describe the TypeScript + Biome reality
+
+**Given** `_bmad-output/project-context.md` (private repo, loaded by the BMAD create-story, dev-story and code-review skills)
+**Then** its stack, routing, testing, linting, CI and CORS rules describe the current code: TypeScript strict, TanStack Router, Vitest, Playwright, Biome, GitHub Actions and native Flowable CORS. This story is done before Epic 41 starts.","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-027: Copy as curl for non-Basic auth strategies,"
+As Mira (an operator on a Bearer or OIDC connection), I want Copy as curl to reproduce the request with the right credentials, so that I can replay a logged call in a terminal.
+
+**Acceptance Criteria:**
+
+**Given** a connection using the Bearer or OIDC auth strategy
+**When** I use Copy as curl on an Inspector row
+**Then** the command carries the real `Authorization: Bearer …` header instead of `-u user:password`, via the same intentional clipboard asymmetry as Basic (log stays redacted, clipboard has the real value)
+
+**Given** a Basic connection
+**Then** the existing `-u` output and the API-key header re-injection (Story 40.1) are unchanged
+
+**Given** an OIDC token needs refreshing
+**Then** the copied command uses the currently valid token (or a clear note when none is available) — never `undefined`","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+RUN-MIR-028: One-click status switch in the list filter bar,"
+As Mira (an operator scanning running work and history), I want to switch an Instances or Tasks list between its statuses in one click from the filter bar, so that seeing completed items does not require opening the panel, picking a status and pressing Apply.
+
+**Acceptance Criteria:**
+
+**Given** `/instances` or `/tasks`
+**Then** the filter bar shows a status segmented control (Instances: Running / Completed / All; Tasks: Open / Completed / All) with the current status selected, replacing the muted default-status chip from Story 40.6; Active / Suspended stay in the full panel
+
+**Given** I pick another status
+**Then** it is applied immediately (page 1, one query), keeping every other applied filter, and an incompatible sort is reset visibly (existing toast behaviour); unapplied draft edits in the panel are preserved and still flagged as pending
+
+**Given** a status makes an applied filter unsupported (e.g. history-only fields on a running list)
+**Then** the switch is blocked with the same explicit reason the panel shows — never dropped silently
+
+**Given** keyboard or screen-reader use
+**Then** the control is a labelled `radiogroup` with arrow-key navigation and an announced result count; it is covered by a component test and an e2e asserting the issued `POST /query/*` endpoint changes","type:user-story,state:backlog,area:run,release:1.1.0",1.1.0
+DSY-MIR-004: Show or hide the endpoint chips,"
+As Mira (an operator who works with instances, not with the REST API), I want to hide the endpoint chips under the page titles, so that screens show only what I need. Per FR-65, Pattern P-007.
+
+**Acceptance Criteria:**
+
+**Given** no saved preference
+**When** I open any screen
+**Then** the chips are shown as today.
+
+**Given** the TweaksPanel
+**When** I switch **Show endpoints** off
+**Then** the chips disappear at once on every screen without leaving an empty gap, and stay hidden after a reload.
+
+**Given** the chips are hidden
+**When** I open the API Inspector
+**Then** all calls are logged and listed as before.
+
+**Given** keyboard or screen-reader use
+**Then** the control is a labelled switch that announces its state.
+
+**And** unit tests cover both states, and one e2e test covers toggling, navigating and reloading.","type:user-story,state:backlog,area:dsy,release:1.1.0",1.1.0
+DSY-MIR-005: Load a deployment configuration at startup,"
+As Mira (deploying Flowatch for my team), I want the published image to read its brand and defaults from a file I can replace, so that I can adapt it without rebuilding. Per FR-66, FR-67 (name), NFR-9, ADR-013.
+
+**Acceptance Criteria:**
+
+**Given** a configured `name`
+**Then** the sidebar and every browser title use it (`Tasks · Acme Workflow`).
+
+**Given** the unmodified image
+**When** Flowatch starts
+**Then** it reads the shipped Flowatch configuration from `/brand/`, nothing changes visibly and the console shows no error or warning.
+
+**Given** my directory is mounted at `/usr/share/nginx/html/brand`
+**When** I edit the file and reload the page
+**Then** the new values are read, because nginx serves `/brand/` with `no-cache`.
+
+**Given** the file is missing, invalid JSON, an HTML page, or slower than 1 second
+**Then** Flowatch starts with the bundled Flowatch defaults; every case except a missing file logs one warning.
+
+**Given** one invalid or unknown field
+**Then** a warning names it and all valid fields still apply.
+
+**Given** the connection uses Basic, Bearer or OIDC
+**Then** the configuration is loaded before the first render in each case.
+
+**And** a guard test fails when the shipped file and the bundled defaults differ. The shipped file starts with `brand.name`, the only field this story supports; Stories 41.3 to 41.5 each add theirs.
+
+**And** the unused `/branding/` nginx location is removed, after confirming that the build serves nothing from it.
+
+**And** `check-fetch-funnel.sh` passes with one documented `p-001-allow`; `CONTRIBUTING.md` describes the exception.
+
+**And** a scripted check against the **built image** covers three cases (shipped default, company mount, mount without the file), because the e2e suite does not run nginx. It runs in the CI `image` job, after the amd64 image is loaded, on pull requests and before any push. That job is not a required check, so a failure is visible and stops publishing but does not block a merge.","type:user-story,state:backlog,area:dsy,release:1.1.0",1.1.0
+"DSY-MIR-006: Deployment defaults for look, theme, density and chips","
+As Mira (deploying Flowatch for my team), I want to choose the display settings new users start with, so that colleagues get a suitable screen without configuring anything. Per FR-66, Pattern P-007.
+
+**Acceptance Criteria:**
+
+**Given** `defaults` in the configuration and a user without saved choices
+**Then** the first render uses them, without a visible switch from the built-in ones.
+
+**Given** a user changed only the density
+**When** the deployer later changes the default theme
+**Then** the user gets the new theme and keeps their density.
+
+**Given** saved preferences from an earlier version (`flowatch.tweaks.v1`)
+**When** Flowatch starts
+**Then** values that differ from the built-in defaults are kept as user choices in `flowatch.tweaks.v2`, and the v1 entry is left untouched.
+
+**Given** `showEndpoints: false`
+**When** a user switches the chips on
+**Then** that choice survives reloads.
+
+**Given** saved display choices
+**When** the user selects **Reset to defaults** in the TweaksPanel
+**Then** all choices are discarded and the deployment defaults apply at once; connection settings are not touched, and the v1 entry is not migrated again.
+
+**And** the existing tests and e2e helpers that use the v1 key are updated.","type:user-story,state:backlog,area:dsy,release:1.1.0",1.1.0
+"DSY-MIR-007: Brand name, logos and favicon","
+As Mira (deploying Flowatch for my team), I want our logo and icon in the interface, so that colleagues recognise it as our tool. Per FR-67, NFR-9, NFR-20, NFR-30, ADR-013.
+
+**Acceptance Criteria:**
+
+**Given** light and dark logos
+**When** the theme changes
+**Then** the matching logo is shown at the existing mark height without distortion and never wider than the sidebar; with only one logo, it is used in both themes.
+
+**Given** `showName` is absent or `true`
+**Then** the name is shown as text beside the logo and the logo is decorative for screen readers.
+
+**Given** `showName: false`
+**Then** only the logo is shown, with the product name as its accessible name; browser titles still use the name. If the logo cannot be loaded, the name replaces it.
+
+**Given** the shipped configuration
+**Then** it points to a light and a dark Flowatch mark and the Flowatch favicon in `/brand/`. All three files use fixed colours: the editorial terracotta, with a line colour readable on that theme for the marks and on light and dark browser tabs for the favicon.
+
+**Given** an asset path that resolves to another origin or uses `data:` or `javascript:`
+**Then** it is rejected with a warning and no request is made.
+
+**Given** a logo or favicon that cannot be loaded
+**Then** a warning is logged and the bundled Flowatch asset is used, except where `showName: false` shows the name instead.
+
+**Given** any brand
+**When** the page loads
+**Then** neither the sidebar, the tab title nor the tab icon shows the Flowatch brand first; `index.html` therefore carries a neutral title and icon until the configuration is known.
+
+**Given** any brand
+**Then** the About tab still shows the Flowatch name, version, licence and credits, and the bpmn.io marks stay visible. The version drift banner keeps the name Flowatch, because it describes the software.
+
+**Given** the Flowatch name and logo
+**Then** the sidebar tag shows the real version from `__APP_VERSION__` instead of `v1.0.0`; with a different name or logo, or with the name hidden, the tag is hidden. The build footer stays in both cases.
+
+**And** visual snapshots mask the version tag so that a release does not break them.","type:user-story,state:backlog,area:dsy,release:1.1.0",1.1.0
+DSY-MIR-008: Brand accent colour,"
+As Mira (deploying Flowatch for my team), I want our brand colour as the accent, so that the interface matches our other tools. Per FR-68, NFR-16, ADR-005, Pattern P-008.
+
+**Acceptance Criteria:**
+
+**Given** one accent for all looks
+**Then** `--accent` and `--accent-fg` use it in all three looks, and `--accent-soft` uses `soft` or is derived from the accent; selected rows, buttons and focus rings carry no leftover hue from the look.
+
+**Given** an accent for a single look
+**Then** it applies to that look only and takes precedence over an accent for all looks.
+
+**Given** a look or theme without a configured accent
+**Then** it keeps the Flowatch accent.
+
+**Given** the shipped configuration
+**Then** all six look × theme combinations render exactly today's colours, and the guard test compares the file with `tokens.css`.
+
+**Given** a user picks another palette
+**Then** it wins and the Flowatch `--accent-soft` and `--accent-fg` of the look return, as today; choosing ""Default"" restores the configured accent.
+
+**Given** the text on the accent, the accent as text on the page background, or normal text on `soft` is below 4.5:1 in any look
+**Then** a warning names the look, the theme, the colour pair, the ratio and the required value, and the colour is still applied.
+
+**And** colours are accepted as hex or `oklch()`; anything else is an invalid field (Story 41.2).
+
+**And** unit tests cover the contrast calculation for all six look × theme combinations, and an e2e test asserts computed colours in each look.","type:user-story,state:backlog,area:dsy,release:1.1.0",1.1.0
+DSY-MIR-009: Branding guide for deployers,"
+As Mira (deploying Flowatch for my team), I want one guide with working examples, so that I can brand Flowatch without reading source code. Per FR-65, FR-66, J5.
+
+**Acceptance Criteria:**
+
+**Given** `docs/deployment-guide.md`
+**Then** a ""Branding and display defaults"" section lists every field, its accepted values and its default, with the shipped file and a company example, including `showName: false`.
+
+**And** it explains that a mount replaces the whole `/brand/` directory and that omitted fields use the Flowatch defaults.
+
+**And** it shows a Docker Compose mount, a Kubernetes ConfigMap and a plain static host; the Compose example was run as written.
+
+**And** it states that the file is public and must not hold credentials, that hiding endpoints is a display preference and not access control, and that Flowatch credits remain in About.
+
+**And** the stale statement ""There is no committed production Dockerfile or CI pipeline"" in that guide and the ""no server-side config to mount"" comment in the `Dockerfile` are corrected.
+
+**And** `docs/index.md`, `docs/claude/design-system.md` and `docs/claude/api-layer.md` match the shipped behaviour.","type:user-story,state:backlog,area:dsy,release:1.1.0",1.1.0

@@ -18,6 +18,7 @@ import {
   type FlowableProcessInstance,
 } from "../../api";
 import {
+  allowedTargets,
   buildMigrationDocument,
   currentActivityIds,
   defaultMapping,
@@ -98,7 +99,8 @@ describe("migrate-instance helpers", () => {
     expect(
       unmappedActivities(["approveTask", "gone"], nodes, { approveTask: "approveTask", gone: "" }),
     ).toEqual(["gone"]);
-    expect(unmappedActivities(["gone"], nodes, { gone: "end" })).toEqual([]);
+    expect(unmappedActivities(["gone"], nodes, { gone: "approveTask" })).toEqual([]);
+    expect(unmappedActivities(["gone"], nodes, { gone: "end" })).toEqual(["gone"]);
     expect(unmappedActivities(["gone"], null, {})).toEqual([]);
   });
 
@@ -108,6 +110,104 @@ describe("migrate-instance helpers", () => {
       toProcessDefinitionId: "def:2",
       activityMappings: [{ fromActivityId: "b", toActivityId: "c" }],
     });
+  });
+});
+
+const model = (body: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:flowable="http://flowable.org/bpmn" xmlns:activiti="http://activiti.org/bpmn"
+  targetNamespace="t"><process id="p">${body}</process></definitions>`;
+
+const flow = (id: string, to: string) =>
+  `<sequenceFlow id="${id}" sourceRef="x" targetRef="${to}" />`;
+
+describe("migrate-instance wait-state filter", () => {
+  const target = parseFlowNodes(
+    model(`
+    <startEvent id="start" />
+    <userTask id="user" /><receiveTask id="receive" />
+    <intermediateCatchEvent id="catch" /><eventBasedGateway id="eventGw" />
+    <callActivity id="call" /><subProcess id="sub" /><transaction id="tx" /><adHocSubProcess id="adhoc" />
+    <serviceTask id="async" flowable:async="true" />
+    <scriptTask id="legacyAsync" activiti:async="true" />
+    <serviceTask id="triggerable" flowable:triggerable="true" />
+    <serviceTask id="worker" flowable:type="external-worker" />
+    <serviceTask id="case" flowable:type="case" />
+    <serviceTask id="service" /><scriptTask id="script" /><businessRuleTask id="rule" />
+    <sendTask id="send" /><manualTask id="manual" /><task id="plain" />
+    <serviceTask id="notAsync" flowable:async="false" />
+    <intermediateThrowEvent id="throw" /><boundaryEvent id="boundary" /><endEvent id="end" />
+    <exclusiveGateway id="xor" />
+    <parallelGateway id="fork" />
+    <parallelGateway id="joinRenamed" />${flow("a", "joinRenamed")}${flow("b", "joinRenamed")}
+    <inclusiveGateway id="orJoin" />${flow("c", "orJoin")}${flow("d", "orJoin")}
+    <subProcess id="esub" triggeredByEvent="true"><startEvent id="esubStartRenamed" /></subProcess>
+  `),
+  );
+  const WAITING = [
+    "user",
+    "receive",
+    "catch",
+    "eventGw",
+    "call",
+    "sub",
+    "tx",
+    "adhoc",
+    "async",
+    "legacyAsync",
+    "triggerable",
+    "worker",
+    "case",
+  ];
+  const source = parseFlowNodes(
+    model(`
+    <userTask id="user" />
+    <parallelGateway id="join" />${flow("a", "join")}${flow("b", "join")}
+    <subProcess id="esub" triggeredByEvent="true"><startEvent id="esubStart" /></subProcess>
+    <serviceTask id="service" />
+  `),
+  );
+  const ids = (from: string, src = source as typeof source | null) =>
+    allowedTargets(from, src, target).map((n) => n.id);
+
+  it("offers only nodes where an instance can wait", () => {
+    expect(ids("user")).toEqual(WAITING);
+  });
+
+  it("lets a join move to a join of the same element type, also renamed", () => {
+    expect(ids("join")).toEqual([...WAITING, "joinRenamed"]);
+  });
+
+  it("lets an event sub-process start move to another one, not to the process start", () => {
+    expect(ids("esubStart")).toEqual([...WAITING, "esubStartRenamed"]);
+  });
+
+  it("keeps the same id with the same element type, or any type if the source is unknown", () => {
+    expect(ids("service")).toContain("service");
+    expect(ids("service", null)).toContain("service");
+    expect(ids("end", null)).toContain("end");
+    expect(ids("user", null)).not.toContain("service");
+  });
+
+  it("does not treat an exclusive merge as a join", () => {
+    const merge = (id: string) =>
+      `<exclusiveGateway id="${id}" />${flow(`${id}-a`, id)}${flow(`${id}-b`, id)}`;
+    const nodes = parseFlowNodes(model(merge("m1") + merge("m2")));
+    expect(allowedTargets("m1", nodes, nodes).map((n) => n.id)).toEqual(["m1"]);
+  });
+
+  it("reads async and triggerable whatever their case", () => {
+    const nodes = parseFlowNodes(
+      model(`<serviceTask id="a" flowable:async="TRUE" />
+        <serviceTask id="t" flowable:triggerable="True" />`),
+    );
+    expect(nodes.filter((n) => n.noWait)).toEqual([]);
+  });
+
+  it("counts a same id turned non-wait as unmapped", () => {
+    const changed = parseFlowNodes(model(`<serviceTask id="user" />`));
+    expect(defaultMapping(["user"], changed, source)).toEqual({ user: "" });
+    expect(unmappedActivities(["user"], changed, { user: "user" }, source)).toEqual(["user"]);
   });
 });
 
@@ -228,6 +328,57 @@ describe("<MigrateInstanceModal>", () => {
     );
   });
 
+  it("announces unmapped activities and describes the disabled button with them", async () => {
+    spies.getProcessDefinitionResource.mockImplementation(async (id: string) =>
+      xml(id === INSTANCE.processDefinitionId ? "approveTask" : "reviewTask"),
+    );
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    const message = await screen.findByTestId("migrate-unmapped");
+    expect(message.parentElement).toHaveAttribute("role", "status");
+    const submit = screen.getByTestId("migrate-instance-submit");
+    expect(submit).toHaveAttribute("aria-describedby", message.id);
+    fireEvent.change(screen.getByTestId("migrate-mapping-approveTask"), {
+      target: { value: "reviewTask" },
+    });
+    expect(submit).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("never flashes the unmapped message when the ids match, also on a target change", async () => {
+    // Activities last: a mapping filled in by a later effect would flash here.
+    spies.listExecutions.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      return page([{ id: "e1", activityId: "approveTask", parentId: "pi-1" }]);
+    });
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      const el = document.querySelector('[data-testid="migrate-unmapped"]');
+      if (el) seen.push(el.textContent ?? "");
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    const submit = await screen.findByTestId("migrate-instance-submit");
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.change(screen.getByTestId("migrate-target"), {
+      target: { value: "loanApproval:2:x" },
+    });
+    // The previous target's model must not validate the new one.
+    expect(submit).toBeDisabled();
+    await waitFor(() => expect(submit).toBeEnabled());
+    observer.disconnect();
+    expect(seen).toEqual([]);
+  });
+
+  it("maps an activity named like an Object.prototype member to itself", async () => {
+    spies.listExecutions.mockResolvedValue(
+      page([{ id: "e1", activityId: "constructor", parentId: "pi-1" }]),
+    );
+    spies.getProcessDefinitionResource.mockResolvedValue(xml("constructor"));
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("migrate-mapping-constructor")).toHaveValue("constructor");
+    expect(screen.queryByTestId("migrate-unmapped")).toBeNull();
+    expect(screen.getByTestId("migrate-instance-submit")).toBeEnabled();
+  });
+
   it("keeps the modal open with an ErrorBox when the engine rejects the migration", async () => {
     spies.migrateProcessInstance.mockRejectedValue(new FlowableError("Migration failed", 400));
     const onMigrated = vi.fn();
@@ -238,6 +389,156 @@ describe("<MigrateInstanceModal>", () => {
     expect(await screen.findByTestId("error-box")).toHaveTextContent("Migration failed");
     expect(screen.getByTestId("migrate-instance-modal")).toBeInTheDocument();
     expect(onMigrated).not.toHaveBeenCalled();
+  });
+
+  it("never preselects a downgrade: on the newest version the operator must choose", async () => {
+    render(
+      <MigrateInstanceModal
+        instance={{ ...INSTANCE, processDefinitionId: "loanApproval:3:x" }}
+        onClose={vi.fn()}
+        onMigrated={vi.fn()}
+      />,
+    );
+    const select = await screen.findByTestId("migrate-target");
+    await waitFor(() => expect(spies.listExecutions).toHaveBeenCalled());
+    expect(select).toHaveValue("");
+    expect(screen.getByTestId("migrate-instance-submit")).toBeDisabled();
+  });
+
+  it("refuses to validate when the executions page is truncated", async () => {
+    spies.listExecutions.mockResolvedValue({
+      ...page([{ id: "e1", activityId: "approveTask", parentId: "pi-1" }]),
+      total: 900,
+    });
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("error-box")).toHaveTextContent("900 executions");
+    expect(screen.getByTestId("migrate-instance-submit")).toBeDisabled();
+  });
+
+  it("leaves a synchronous task out of the options and counts it as unmapped", async () => {
+    spies.getProcessDefinitionResource.mockImplementation(async (id: string) =>
+      id === INSTANCE.processDefinitionId
+        ? xml("approveTask")
+        : model(`<serviceTask id="approveTask" /><userTask id="review" />`),
+    );
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("migrate-unmapped")).toHaveTextContent("approveTask");
+    const options = Array.from(
+      screen.getByTestId("migrate-mapping-approveTask").querySelectorAll("option"),
+    ).map((o) => o.value);
+    expect(options).toEqual(["", "review"]);
+    expect(screen.getByTestId("migrate-instance-submit")).toBeDisabled();
+  });
+
+  it("requires a confirmation that names a suspended instance", async () => {
+    render(
+      <MigrateInstanceModal
+        instance={{ ...INSTANCE, suspended: true }}
+        onClose={vi.fn()}
+        onMigrated={vi.fn()}
+      />,
+    );
+    const warning = await screen.findByTestId("migrate-suspended");
+    expect(warning).toHaveTextContent("stays suspended on the new version");
+    const submit = screen.getByTestId("migrate-instance-submit");
+    const confirm = screen.getByRole("checkbox", { name: "Migrate anyway" });
+    expect(confirm).toHaveAttribute("aria-describedby", warning.id);
+    // Rendered only once the preselected target has loaded.
+    await screen.findByTestId("migrate-mapping-approveTask");
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-describedby", warning.id);
+    fireEvent.click(confirm);
+    expect(submit).toBeEnabled();
+    expect(submit).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("requires a confirmation for a suspended target and resets it on a target change", async () => {
+    spies.listProcessDefinitions.mockResolvedValue(
+      page([{ ...def(3), suspended: true }, { ...def(2), suspended: true }, def(1)]),
+    );
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    const warning = await screen.findByTestId("migrate-suspended");
+    expect(warning).toHaveTextContent("Target version 3 is suspended");
+    expect(warning).toHaveTextContent("stays active and runs on a suspended version");
+    const submit = screen.getByTestId("migrate-instance-submit");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Migrate anyway" }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.change(screen.getByTestId("migrate-target"), {
+      target: { value: "loanApproval:2:x" },
+    });
+    expect(screen.getByRole("checkbox", { name: "Migrate anyway" })).not.toBeChecked();
+    await screen.findByTestId("migrate-mapping-approveTask");
+    expect(submit).toBeDisabled();
+  });
+
+  it("describes the button with both texts when unmapped and suspended", async () => {
+    spies.getProcessDefinitionResource.mockImplementation(async (id: string) =>
+      xml(id === INSTANCE.processDefinitionId ? "approveTask" : "reviewTask"),
+    );
+    render(
+      <MigrateInstanceModal
+        instance={{ ...INSTANCE, suspended: true }}
+        onClose={vi.fn()}
+        onMigrated={vi.fn()}
+      />,
+    );
+    const unmapped = await screen.findByTestId("migrate-unmapped");
+    const warning = screen.getByTestId("migrate-suspended");
+    expect(screen.getByTestId("migrate-instance-submit")).toHaveAttribute(
+      "aria-describedby",
+      `${unmapped.id} ${warning.id}`,
+    );
+  });
+
+  const models = (current: string, other: string) =>
+    spies.getProcessDefinitionResource.mockImplementation(async (id: string) =>
+      model(id === INSTANCE.processDefinitionId ? current : other),
+    );
+
+  it("warns, without blocking, when a same id stops being a wait state", async () => {
+    models(
+      `<serviceTask id="approveTask" flowable:type="external-worker" />`,
+      `<serviceTask id="approveTask" />`,
+    );
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    const warning = await screen.findByTestId("migrate-runs-at-once");
+    expect(warning).toHaveTextContent("approveTask");
+    expect(warning).toHaveTextContent("runs it at once");
+    const submit = screen.getByTestId("migrate-instance-submit");
+    expect(submit).toBeEnabled();
+    expect(submit).toHaveAttribute("aria-describedby", warning.id);
+  });
+
+  it("warns when a same-id join is no longer a join", async () => {
+    const join = `<parallelGateway id="approveTask" />`;
+    models(join + flow("a", "approveTask") + flow("b", "approveTask"), join);
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("migrate-runs-at-once")).toHaveTextContent("approveTask");
+  });
+
+  it("offers join counterparts and keeps a same-id join without warning", async () => {
+    const join = (id: string) =>
+      `<parallelGateway id="${id}" />${flow(`${id}-a`, id)}${flow(`${id}-b`, id)}`;
+    models(join("approveTask"), join("approveTask") + join("other"));
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    const select = await screen.findByTestId("migrate-mapping-approveTask");
+    expect(select).toHaveValue("approveTask");
+    expect(Array.from(select.querySelectorAll("option")).map((o) => o.value)).toEqual([
+      "",
+      "approveTask",
+      "other",
+    ]);
+    expect(screen.queryByTestId("migrate-unmapped")).toBeNull();
+    expect(screen.queryByTestId("migrate-runs-at-once")).toBeNull();
+    expect(screen.getByTestId("migrate-instance-submit")).toBeEnabled();
+  });
+
+  it("keeps a same-id event sub-process start mapped", async () => {
+    const esub = `<subProcess id="s" triggeredByEvent="true"><startEvent id="approveTask" /></subProcess>`;
+    models(esub, esub);
+    render(<MigrateInstanceModal instance={INSTANCE} onClose={vi.fn()} onMigrated={vi.fn()} />);
+    expect(await screen.findByTestId("migrate-mapping-approveTask")).toHaveValue("approveTask");
+    expect(screen.queryByTestId("migrate-unmapped")).toBeNull();
   });
 
   it("explains when there is no other version", async () => {

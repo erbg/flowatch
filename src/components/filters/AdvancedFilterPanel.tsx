@@ -15,11 +15,27 @@
  * disclosure state wiring, the issue list and the ARIA contract only.
  */
 
-import type React from "react";
+import React from "react";
 import { Icon } from "../../components";
 import type { FilterChip } from "../../lib/filters/active-filters";
 import type { FilterIssue } from "../../lib/filters/query-builders";
 import { ActiveFilterChips } from "./ActiveFilterChips";
+
+const ANNOUNCE_DELAY_MS = 1000;
+
+/** `text` once it has stopped changing; empty text clears at once. */
+function useSettledText(text: string): string {
+  const [settled, setSettled] = React.useState("");
+  React.useEffect(() => {
+    if (!text) {
+      setSettled("");
+      return;
+    }
+    const timer = setTimeout(() => setSettled(text), ANNOUNCE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return settled;
+}
 
 export interface AdvancedFilterPanelProps {
   idPrefix: string;
@@ -42,6 +58,13 @@ export interface AdvancedFilterPanelProps {
   variables: React.ReactNode;
   /** Optional note (e.g. detected engine version). */
   note?: React.ReactNode | undefined;
+  /**
+   * The applied status when it is the DEFAULT (so no removable status chip
+   * exists). Rendered as a muted, always-visible chip so the operator can see
+   * the list is already narrowed (e.g. to running instances) without opening
+   * the panel; clicking it opens the filters. `hint` says what else exists.
+   */
+  defaultStatus?: { label: string; hint: string } | undefined;
 }
 
 export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
@@ -62,10 +85,16 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
   advanced,
   variables,
   note,
+  defaultStatus,
 }) => {
   const bodyId = `${idPrefix}-filters-body`;
   const advId = `${idPrefix}-filters-advanced`;
   const canApply = issues.length === 0;
+  // Issue messages embed typed values: announce only after a pause. Keyed on the
+  // joined string because `issues` is a new array on every render.
+  const announced = useSettledText(
+    open ? issues.map((i) => i.message.replace(/\.$/, "")).join(". ") : "",
+  );
   return (
     <section className="adv-filters" aria-label="Filters" data-testid={`${idPrefix}-filters`}>
       <div className="adv-filters-bar">
@@ -74,7 +103,7 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
           className="btn"
           data-variant={open ? "primary" : undefined}
           aria-expanded={open}
-          aria-controls={bodyId}
+          aria-controls={open ? bodyId : undefined}
           onClick={() => onOpenChange(!open)}
           data-testid="filters-toggle"
         >
@@ -87,6 +116,19 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
             </span>
           )}
         </button>
+        {defaultStatus && !chips.some((c) => c.key === "status") && (
+          <button
+            type="button"
+            className="adv-status-default"
+            onClick={() => onOpenChange(true)}
+            title={defaultStatus.hint}
+            aria-label={`Status: ${defaultStatus.label} (default). ${defaultStatus.hint} Open the filters to change it.`}
+            data-testid="status-default-chip"
+          >
+            <span>Status:</span>
+            <span className="adv-chip-val">{defaultStatus.label}</span>
+          </button>
+        )}
         <ActiveFilterChips chips={chips} onRemove={onRemoveChip} disabled={loading} />
         <span className="adv-count" aria-live="polite" data-testid="filters-result-count">
           {loading || total === null ? (
@@ -113,7 +155,7 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
             type="button"
             className="adv-section-toggle"
             aria-expanded={advancedOpen}
-            aria-controls={advId}
+            aria-controls={advancedOpen ? advId : undefined}
             onClick={() => onAdvancedOpenChange(!advancedOpen)}
             data-testid="advanced-toggle"
           >
@@ -127,7 +169,7 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
           )}
           {variables}
           {issues.length > 0 && (
-            <div className="adv-issues" role="alert" data-testid="filter-issues">
+            <div className="adv-issues" data-testid="filter-issues">
               <b>These filters cannot be executed by the engine:</b>
               <ul>
                 {issues.map((i) => (
@@ -136,6 +178,9 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
               </ul>
             </div>
           )}
+          <div className="sr-only" role="status" data-testid="filter-issues-announcer">
+            {announced}
+          </div>
           <div className="adv-actions">
             <button
               type="submit"
@@ -153,11 +198,7 @@ export const AdvancedFilterPanel: React.FC<AdvancedFilterPanelProps> = ({
             {dirty && canApply && (
               <span className="mute">Unapplied changes — press Enter or Apply.</span>
             )}
-            {note && (
-              <span className="mute" style={{ marginLeft: "auto" }}>
-                {note}
-              </span>
-            )}
+            {note && <span className="mute adv-note">{note}</span>}
           </div>
         </form>
       )}

@@ -28,24 +28,55 @@ header, tenant handling and the API Inspector apply unchanged.
 
 - **Draft vs. applied.** Typing edits a draft only; nothing is requested until **Apply** (or
   Enter inside the panel). **Reset** clears draft + applied. Applying or removing a chip resets to page 1.
-- **Superseded requests are aborted.** The TanStack loader's `AbortSignal` is forwarded to the HTTP request.
+- **Superseded list loads are aborted.** The TanStack loader's `AbortSignal` is forwarded to the list
+  `POST /query/*` call and, on `/instances`, to the per-row activity calls. It does not reach the
+  engine version check (`GET /management/engine`). The definition selector does not abort its requests
+  either: it ignores stale results.
 - **Nothing is dropped silently.** If a filter cannot be expressed for the connected engine
   or the selected endpoint, the builder returns an issue. Apply is disabled, the issue list
   is shown, and the loader refuses to send a request (`FilterValidationError`).
-  Unsupported fields, operators and sort keys are rendered disabled with a reason.
+- **Disabled controls.** A text field the target endpoint or engine version does not support is
+  disabled with the reason. A value typed before the status changed stays in the disabled field and
+  still blocks Apply, until **Reset** or a status change back (example: type Candidate user on open
+  tasks, then select Status = Completed). If the value was already applied, removing its chip clears
+  it too. Task ID on open tasks also depends on the engine version: it is disabled while the version
+  check is pending, after it fails, and on engines that do not support it. Two controls are disabled only while empty: the instance
+  End date range and the Assignee field locked by the "Mine" / "Unassigned" quick filter.
+  Variable operators the endpoint does not support, the task variable scope on process queries and
+  unsupported sort keys are disabled options. Operators that do not fit the value type are not listed.
 - **Variables.** Each row has scope (process / task), name, operator, type and value. Rows are
-  AND-combined. Untouched empty rows are ignored; a partially filled row is an error.
+  AND-combined. A row counts as started once its name or value is non-empty; until then it is
+  ignored, and changing only its scope, operator or type does not start it. Selecting type Boolean
+  does, because it sets the value to `true`. A name made only of spaces counts as empty; a value made
+  only of spaces does not. A started row that is incomplete or invalid is an error.
+  A task-scoped row on a process query is an error even while empty.
   Values are coerced to the JSON type the Flowable converter expects (numbers for
   integer/long/double, a boolean for boolean, an ISO-8601 string for date).
-- **Wildcards.** A `%` in a text field switches to the matching `…Like` property where Flowable has one.
+- **Wildcards.** In a field that supports wildcards, a `%` switches to the matching `…Like` property.
+  On 6.7.x and 7.0.x the definition key and name wildcards are blocked for process instances only; the
+  same two work on tasks. In the other text fields (Task ID, process instance ID, definition ID,
+  Started by, Candidate user, Candidate group, Tenant ID) `%` is not a wildcard: it is sent as part of
+  a literal exact value.
 - **Dates.** Date inputs are local time and sent as UTC ISO-8601.
+- **Date equality.** `equals` / `notEquals` on a `date` variable compare the exact timestamp
+  (seconds are sent as `:00`), and the panel says so. To match a whole day, use `≥` that day
+  and `<` the next day. `notEquals` excludes only that timestamp, not the whole day.
+- **Unassigned.** While the applied Tasks status is Completed or All, the "Unassigned" quick
+  filter is disabled with a reason. A link that already carries `?assignee=unassigned` shows the
+  blocking issue instead.
+- **Version check failure.** If `/management/engine` cannot be read (network, 401/403, 5xx) or returns no usable version,
+  version-dependent filters stay disabled and the message reports that the version could not be
+  checked, with the underlying error. It does not claim a minimum version. The next list load
+  retries and updates the filter panel too.
 - **Tenant.** An explicit Tenant ID filter wins. Otherwise the connection's tenant is sent;
   if neither is set, the property is omitted.
 - **Persistence.** `page`/`size`/`sort`/`order` live in the URL and in a remembered in-memory
   view (detail → back restores them). **Filter values (including variable values) are kept
   only in memory.** They are never written to the URL, browser history, `localStorage` or
-  `sessionStorage`. Switching or editing the connection, or changing the tenant, isolates
-  or clears the filter sessions. A full page reload starts with empty filters.
+  `sessionStorage`. Filters are kept separately per saved connection and tenant: switching either
+  shows that context's own filters, and switching back restores the previous ones. Editing a
+  connection's URL or credentials does not clear its filters. Use **Reset** first if the values
+  must not be sent to the new target. A full page reload starts with empty filters.
 
 ## Compatibility matrix (verified against Flowable REST sources)
 
@@ -56,6 +87,7 @@ conservative 6.7 feature set.
 | ------- | :---: | :---: | :---: | :---: |
 | Instance ID, business key (+Like), definition id/key, name (+Like), startedBy, tenant, start dates, status | ✅ | ✅ | ✅ | ✅ |
 | End dates (historic only) | ✅ | ✅ | ✅ | ✅ |
+| Task `*Like` wildcards (task name, task definition key, business key, definition key/name, assignee, owner), runtime + historic | ✅ | ✅ | ✅ | ✅ |
 | Process variables (runtime + historic) | ✅ | ✅ | ✅ | ✅ |
 | Definition **key/name wildcards** on process instances (`processDefinitionKeyLike`, `processDefinitionNameLike`) | ❌ | ❌ | ❌ | ✅ |
 | Runtime instance sort by `businessKey` | ❌ | ❌ | ❌ | ✅ |
@@ -124,8 +156,12 @@ On a 6.7.x engine, filtering open tasks by Task ID sends **no request**. Instead
 - `long` values beyond ±2^53 lose precision (JSON number in the browser) and are rejected.
 - Empty-string variable values are not supported; a value is always required.
 - End-date filters only work on historic queries (Completed / All).
-- The definition selector loads up to 500 process definitions (per tenant).
-- The "current activity" column on running instances uses one bounded query
-  (`/history/historic-activity-instances`, 500 unfinished activities) and may be incomplete for very large backlogs.
+- The definition selector loads up to 500 process definitions (per tenant). Above that, typing
+  searches the engine by name (case-insensitive) or key (case-sensitive), not by ID, with at most
+  500 results for each of the two. In that mode `_` and `%` in the typed text act as SQL `LIKE`
+  wildcards (any one character, any text), so `order_v1` can also list `orderXv1`.
+- The "current activity" column sends one `/history/historic-activity-instances` request per
+  running row of the current page (at most 100 activities each), because Flowable accepts a single
+  `processInstanceId`. On large pages these calls fill the API Inspector log (60 entries).
 - Completed tasks have no runtime detail page; clicking one opens its process instance instead.
 - Filters are deliberately lost on a full page reload, because they are kept in memory only.

@@ -30,18 +30,29 @@ type TaskWide = FlowableHistoricTask & {
 };
 
 const PAGE_SIZE = 200;
+// Safety cap on pages walked per instance (PAGE_SIZE × MAX_PAGES tasks).
+const MAX_PAGES = 25;
 
 export const fetchInstanceTasksOrNull = async (
   instanceId: string,
 ): Promise<FlowableHistoricTask[] | null> => {
   try {
-    const page = await api.listHistoricTasks({
-      processInstanceId: instanceId,
-      size: PAGE_SIZE,
-      sort: "startTime",
-      order: "asc",
-    });
-    return page.data ?? [];
+    // Walk every page: the "open / N" badge must not undercount open tasks
+    // created after the first PAGE_SIZE historic rows.
+    const all: FlowableHistoricTask[] = [];
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const page = await api.listHistoricTasks({
+        processInstanceId: instanceId,
+        size: PAGE_SIZE,
+        start: all.length,
+        sort: "startTime",
+        order: "asc",
+      });
+      const rows = page.data ?? [];
+      all.push(...rows);
+      if (rows.length < PAGE_SIZE || all.length >= (page.total ?? 0)) break;
+    }
+    return all;
   } catch (err) {
     if (err instanceof FlowableError && err.status === 404) return null;
     throw err;
@@ -61,33 +72,25 @@ export function InstanceTasksPanel({ instanceId }: Props) {
   const openCount = list.filter((t) => !t.endTime).length;
 
   return (
-    <div className="panel" data-testid="instance-tasks-panel" style={{ marginTop: 18 }}>
+    <div className="panel stacked-panel" data-testid="instance-tasks-panel">
       <div className="panel-hd">
         <span className="panel-title">Tasks</span>
         {tasks.data && (
-          <span
-            className="badge"
-            data-tone={openCount > 0 ? "ok" : "mute"}
-            style={{ marginLeft: 8 }}
-          >
+          <span className="badge hd-gap" data-tone={openCount > 0 ? "ok" : "mute"}>
             <span className="sr-only">Open tasks: </span>
             {openCount} open / {list.length}
           </span>
         )}
-        <span
-          className="mono mute"
-          style={{ marginLeft: "auto", fontSize: 10, color: "var(--fg-mute)" }}
-        >
+        <span className="mono mute hd-endpoint">
           GET /history/historic-task-instances?processInstanceId={instanceId}
         </span>
         <button
           type="button"
-          className="icon-btn"
+          className="icon-btn hd-gap"
           data-testid="instance-tasks-refresh"
           onClick={tasks.reload}
           disabled={tasks.loading}
           aria-label="Refresh tasks"
-          style={{ marginLeft: 8 }}
         >
           <Icon name="refresh" size={12} />
         </button>
@@ -129,7 +132,7 @@ export function InstanceTasksPanel({ instanceId }: Props) {
                         ) : (
                           <span>{label}</span>
                         )}
-                        <div className="mono mute" style={{ fontSize: 11 }}>
+                        <div className="mono mute cell-sub">
                           {t.taskDefinitionKey ? `${t.taskDefinitionKey} · ` : ""}
                           {t.id}
                         </div>
@@ -159,11 +162,7 @@ export function InstanceTasksPanel({ instanceId }: Props) {
               </tbody>
             </table>
             {list.length === PAGE_SIZE && (
-              <div
-                className="mute"
-                data-testid="instance-tasks-cap-note"
-                style={{ fontSize: 11, padding: "8px 0", textAlign: "center" }}
-              >
+              <div className="mute cap-note" data-testid="instance-tasks-cap-note">
                 Showing the first {PAGE_SIZE} tasks.
               </div>
             )}

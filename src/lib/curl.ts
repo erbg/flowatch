@@ -13,6 +13,7 @@
  */
 
 import type { ApiLogEntry, FlowableConfig } from "../api";
+import { API_KEY_HEADER } from "./api-key-header";
 
 // Sentinels for the two non-buildable shapes. Exported so the React caller
 // can match by reference rather than by magic-string. Empty string remains
@@ -29,6 +30,16 @@ function shellEscapeSingle(s: string): string {
   return s.replace(/'/g, "'\\''");
 }
 
+// The origin gate on the API key reads the URL the WHATWG way (`\` counts as
+// `/`), curl does not: emit the parsed form so both agree on the host.
+function normalizeUrl(url: string): string {
+  try {
+    return new URL(url, window.location.href).href;
+  } catch {
+    return url;
+  }
+}
+
 // Multipart uploads are identified by (a) the exact deploy path (not just
 // a suffix — `runRaw("POST", "/foo/repository/deployments", ...)` should
 // NOT be hidden) AND (b) the absence of `entry.body` (the funnel never
@@ -39,13 +50,19 @@ function isMultipartDeploy(entry: ApiLogEntry): boolean {
   return entry.path === "/repository/deployments" || entry.path === "/dmn-repository/deployments";
 }
 
-export function buildCurlCommand(entry: ApiLogEntry, cfg: FlowableConfig): string {
+/**
+ * `apiKey` is the active connection's real API key. The log entry only holds
+ * the redacted value (`***`), so — like the Basic credentials — the clipboard
+ * output re-injects the real key, but only for requests that actually carried
+ * the API-key header (the entry's header NAME is reused).
+ */
+export function buildCurlCommand(entry: ApiLogEntry, cfg: FlowableConfig, apiKey?: string): string {
   if (isMultipartDeploy(entry)) return CURL_MULTIPART;
 
   // Nullish-coerce username/password so a partial-hydrated config doesn't
   // ship "undefined:undefined" into the clipboard (review patch).
   const creds = `'${shellEscapeSingle(`${cfg.username ?? ""}:${cfg.password ?? ""}`)}'`;
-  const url = `'${shellEscapeSingle(entry.url)}'`;
+  const url = `'${shellEscapeSingle(normalizeUrl(entry.url))}'`;
 
   // Honour the captured Accept (raw=true paths send `*/*`; reproducing as
   // `application/json` would change the response shape). Fall back to
@@ -57,6 +74,14 @@ export function buildCurlCommand(entry: ApiLogEntry, cfg: FlowableConfig): strin
     `  -X ${entry.method}`,
     `  -H 'Accept: ${shellEscapeSingle(accept)}'`,
   ];
+
+  const keyHeaderName = Object.keys(entry.headers ?? {}).find(
+    (h) => h.toLowerCase() === API_KEY_HEADER.toLowerCase(),
+  );
+  const key = apiKey?.trim() ?? "";
+  if (keyHeaderName && key !== "") {
+    lines.push(`  -H '${shellEscapeSingle(`${keyHeaderName}: ${key}`)}'`);
+  }
 
   if (entry.body !== undefined) {
     const ct = entry.headers?.["Content-Type"] ?? "application/json";

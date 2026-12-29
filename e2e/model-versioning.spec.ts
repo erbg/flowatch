@@ -164,8 +164,11 @@ test.describe("DMN — Save as new version (Story 27.1)", () => {
 
     const newId = idFromUrl(page.url(), "decisionId");
 
-    // 5. The dropdown lists BOTH versions (AC-5 symmetry with the BPMN block).
+    // 5. With "All versions" on, the dropdown lists BOTH versions (AC-5
+    // symmetry with the BPMN block). Default view shows only the latest.
     const dropdown = '[data-testid="dmn-decision-dropdown"]';
+    await expect(page.locator(`${dropdown} option[value="${prevId}"]`)).toHaveCount(0);
+    await page.getByTestId("dmn-all-versions").check();
     await expect(page.locator(`${dropdown} option[value="${prevId}"]`)).toHaveCount(1);
     await expect(page.locator(`${dropdown} option[value="${newId}"]`)).toHaveCount(1);
 

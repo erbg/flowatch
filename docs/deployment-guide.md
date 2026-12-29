@@ -51,12 +51,14 @@ Since Story 34.2 (2026-06-17) the bundled stack uses **Flowable's native CORS su
 ```
 FLOWABLE_REST_APP_CORS_ENABLED=true
 FLOWABLE_REST_APP_CORS_ALLOWEDORIGINS=http://localhost:5173
-FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS=Authorization,Content-Type,Accept
+FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS=Authorization,Content-Type,Accept,X-APIKey
 FLOWABLE_REST_APP_CORS_ALLOWEDMETHODS=GET,POST,PUT,DELETE,OPTIONS
 FLOWABLE_REST_APP_CORS_ALLOWCREDENTIALS=true
 ```
 
 The `ALLOWED_ORIGIN` env var (same variable the old nginx used) feeds `FLOWABLE_REST_APP_CORS_ALLOWEDORIGINS` — default `http://localhost:5173`.
+
+The API-key header (see [API gateway / API-key header](#api-gateway--api-key-header)) is not a CORS-safelisted header, so it must be in `ALLOWEDHEADERS` too. The bundled compose file adds `${APIKEY_HEADER:-X-APIKey}`; set `APIKEY_HEADER` to the same value as the SPA's `VITE_APIKEY_HEADER` when you change the name.
 
 ### Setting a production origin
 
@@ -96,10 +98,11 @@ docker build --build-arg VITE_APIKEY_HEADER=x-gravitee-api-key -t flowatch:gravi
 
 Notes:
 
+- **CORS:** the header triggers a preflight, so whoever answers it (the gateway, or the engine when requests go straight to it) must list the header in `Access-Control-Allow-Headers`. Without it the browser blocks every request. For the bundled stack, set `APIKEY_HEADER=<name> docker compose up -d` to match `VITE_APIKEY_HEADER`. For your own engine, add it to `FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS`, e.g. `Authorization,Content-Type,Accept,x-gravitee-api-key`.
 - Vite bakes the name into the bundle, so changing it needs a rebuild or a dev-server restart. The published image (`make engine-up-flowatch`) always uses `X-APIKey`.
 - An empty or invalid name, or `Authorization`, falls back to `X-APIKey`. The connection modal shows the effective name ("sent as … header").
-- **CORS:** the custom header triggers a browser preflight. Add it to the gateway's `Access-Control-Allow-Headers`. When it goes straight to Flowable, add it to `FLOWABLE_REST_APP_CORS_ALLOWEDHEADERS`, e.g. `Authorization,Content-Type,Accept,x-gravitee-api-key`.
-- The key is stored in plaintext in the browser's `localStorage`, like the Basic password. It is shown as `***` in the API Inspector and left out of "Copy as curl".
+- **The key is a gateway credential.** It is stored in plaintext in the browser's `localStorage`, like the Basic password. It is shown as `***` in the API Inspector, but **"Copy as curl" puts the real key in the clipboard**, as it does for the Basic password. Treat a copied command as a secret.
+- **Origin rule:** the key is sent only to the origin (scheme, host and port) of the connection that owns it, i.e. that connection's saved base URL. A request to any other origin goes out without the key header, and "Copy as curl" leaves the key out for it. The connection **Test** button sends the tested connection's own key to the tested URL. "Copy as curl" always uses the active connection's key, so a logged call of another connection on the same origin gets that key, not the one it was sent with. Flowatch applies a new URL on the active connection only after a reload or a connection switch; if the new URL is on another origin, the key is withheld until then. The rule applies to the URL Flowatch requests; it does not cover HTTP redirects returned by the engine or gateway.
 
 ## Production deployment
 

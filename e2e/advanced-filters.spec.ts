@@ -105,6 +105,39 @@ test.describe("advanced server-side filters", () => {
     await deleteFixtureDeployments();
   });
 
+  test("tasks and instances: a direct load / reload of the bare URL renders the list", async ({
+    page,
+  }) => {
+    // Regression: `/tasks` used to carry a schema default (`assignee=all`) that
+    // made the router rewrite the URL and abort the first load; the loader's
+    // aborted fetch then blanked the page on every direct load.
+    for (const path of ["/tasks", "/instances"]) {
+      await page.goto(path);
+      await expect(page.getByTestId("filters-result-count")).toContainText(/\d+ results?/, {
+        timeout: 15_000,
+      });
+      await expect(
+        page.locator("table.tbl, [data-testid='empty-state'], .empty-state").first(),
+      ).toBeVisible();
+      await page.reload();
+      await expect(page.getByTestId("filters-result-count")).toContainText(/\d+ results?/, {
+        timeout: 15_000,
+      });
+    }
+  });
+
+  // Story 40.9: must beat the `.adv-def-option` padding shorthand.
+  test("definition picker indents version options", async ({ page }) => {
+    await page.goto("/instances");
+    await page.getByTestId("filters-toggle").click();
+    await page.getByTestId("advanced-toggle").click();
+    await page.getByTestId("definition-selector").click();
+    await expect(page.getByTestId("definition-option-version").first()).toHaveCSS(
+      "padding-left",
+      "20px",
+    );
+  });
+
   test("instances: business key is sent to the engine and narrows the rows", async ({ page }) => {
     await page.goto("/instances");
     await page.getByTestId("filters-toggle").click();
